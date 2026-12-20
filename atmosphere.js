@@ -11,5 +11,23 @@ float cloudShade(vec3 viewPos){vec3 world=cameraPosition+transpose(mat3(viewMatr
 `;
 THREE.ShaderChunk.lights_pars_begin=THREE.ShaderChunk.lights_pars_begin.replace('#if NUM_DIR_LIGHTS > 0',CLOUD+'#if NUM_DIR_LIGHTS > 0');
 THREE.ShaderChunk.lights_fragment_begin=THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );','getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= cloudShade( geometryPosition );');
-// Hand the shared time uniform to every material in the scene before its first compile.
-export function applyClouds(scene){scene.traverse(o=>{if(!o.material)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(m.userData.clouds)continue;m.userData.clouds=true;const prev=m.onBeforeCompile;m.onBeforeCompile=function(shader,renderer){prev.call(this,shader,renderer);shader.uniforms.cloudTime=cloudUniform;};}});}
+// Three uses onBeforeCompile's source as the default shader cache key. Preserve
+// it before wrapping, or the renderer can reuse the wrong material's program.
+export function applyClouds(scene) {
+  scene.traverse((o) => {
+    if (!o.material) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (m.userData.clouds || m.isMeshBasicMaterial || m.isPointsMaterial || m.isSpriteMaterial) continue;
+      m.userData.clouds = true;
+      const prev = m.onBeforeCompile;
+      if (m.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey) {
+        const key = m.customProgramCacheKey();
+        m.customProgramCacheKey = () => key;
+      }
+      m.onBeforeCompile = function (shader, renderer) {
+        prev.call(this, shader, renderer);
+        shader.uniforms.cloudTime = cloudUniform;
+      };
+    }
+  });
+}

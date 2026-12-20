@@ -6,6 +6,7 @@ import { rotateWheels } from "../effects.js";
 import { wetness, surfaceAt, bakeLights, pavement } from "../pavement.js";
 import { streetLights, ridingLights } from "../lighting.js";
 import { roadHeight } from "../street.js";
+import { applyClouds, cloudUniform } from "../atmosphere.js";
 
 const dt = 1 / 120,
   flat = () => 0;
@@ -125,4 +126,29 @@ test("wet and dry material patches preserve GLSL directive boundaries", async ()
     assert.doesNotMatch(shader.fragmentShader, /#(?:endif|else)\S/);
     assert.equal(!!shader.uniforms.streetMap, reflect);
   }
+});
+
+test("cloud shadows preserve separate programs for daytime haze, night lighting and the chair", () => {
+  const scene = new THREE.Scene();
+  const day = new THREE.MeshBasicMaterial(),
+    night = new THREE.MeshBasicMaterial();
+  day.onBeforeCompile = (s) => {
+    s.uniforms.haze = { value: 0.2 };
+  };
+  night.onBeforeCompile = (s) => {
+    s.uniforms.beacon = { value: 1 };
+  };
+  const frame = new THREE.MeshStandardMaterial(),
+    seat = new THREE.MeshStandardMaterial();
+  seat.name = "leather";
+  for (const m of [day, night, frame, seat]) scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), m));
+  ridingLights(scene);
+  applyClouds(scene);
+  assert.notEqual(day.customProgramCacheKey(), night.customProgramCacheKey());
+  assert.notEqual(frame.customProgramCacheKey(), seat.customProgramCacheKey());
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+  seat.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.cloudTime, cloudUniform);
+  assert.equal(shader.uniforms.skyFill, pavement.nightLight);
+  assert.match(shader.fragmentShader, /edgeLight/);
 });
