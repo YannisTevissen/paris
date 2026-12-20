@@ -116,3 +116,13 @@ test("lamp slots follow the camera, headlight and brake react independently", ()
   update(s);
   assert(material.emissiveIntensity > base && rig.children.find((l) => l.isSpotLight).intensity > 0);
 });
+
+test("wet and dry material patches preserve GLSL directive boundaries", async () => {
+  const { enhance } = await import("../materials.js");
+  for (const reflect of [true, false]) {
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    enhance(new THREE.MeshStandardMaterial(), { reflect, wet: 0.2 }).onBeforeCompile(shader);
+    assert.doesNotMatch(shader.fragmentShader, /#(?:endif|else)\S/);
+    assert.equal(!!shader.uniforms.streetMap, reflect);
+  }
+});

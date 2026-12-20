@@ -38,7 +38,8 @@ float ntFbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*ntNoise(p);p=p*2.0
 vec2 ntOffA=vec2(0),ntOffB=vec2(0),ntDx=vec2(0),ntDy=vec2(0),ntDistort=vec2(0);float ntW=0.;float ntWet=0.;float ntPool=0.;
 #ifdef NT_REFLECT
 uniform sampler2D streetMap;uniform float nightLight,waterClock;
-#endiffloat ntJoint=0.;float ntCell=.5;
+#endif
+float ntJoint=0.;float ntCell=.5;
 vec4 ntSample(sampler2D s,vec2 uv){
 #ifdef NT_TILE
  vec4 a=textureGrad(s,uv+ntOffA,ntDx,ntDy);if(ntW<.001)return a;vec4 b=textureGrad(s,uv+ntOffB,ntDx,ntDy);return mix(a,b,ntW);
