@@ -74,7 +74,8 @@ function crowd(scene,obstacles,models,clips){const routes=[];
  routes.push({axis:'x',c:-96,a0:-24,a1:24},{axis:'x',c:-89,a0:-24,a1:24});for(const x of [-71.2,71.2,-62.5,62.5])routes.push({axis:'z',c:x,a0:-60,a1:60});
  routes.push({axis:'z',c:-44,a0:-56,a1:56},{axis:'z',c:44,a0:-56,a1:30},{axis:'x',c:48,a0:-40,a1:40},{axis:'x',c:-52,a0:-40,a1:40});
  // Through the middle of the square, threading between the fountain, carousel and skate obstacles.
- routes.push({axis:'z',c:-22,a0:-15,a1:55},{axis:'z',c:22,a0:-12,a1:45},{axis:'x',c:-60,a0:-40,a1:40},{axis:'x',c:28.5,a0:-12,a1:12});
+ // Follow the granite strip behind the opening camera, clear of the rider at z=26.
+ routes.push({axis:'z',c:-22,a0:-15,a1:55},{axis:'z',c:22,a0:-12,a1:45},{axis:'x',c:-60,a0:-40,a1:40},{axis:'x',c:34,a0:-12,a1:12});
  const Y=new THREE.Vector3(0,1,0),q=new THREE.Quaternion(),qy=new THREE.Quaternion(),axis=new THREE.Vector3(),qw=new THREE.Quaternion(),qp=new THREE.Quaternion(),tmp=new THREE.Vector3(),qwTmp=new THREE.Vector3();
  let mi=0;const people=[];
  const spawn=(kind,opts)=>{const g=models[mi++%models.length],sex=g.userData.sex||'m',C=clips[sex]||{};const body=cloneSkinned(g.scene);body.traverse(o=>{o.userData.static=true;if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false;}});scene.add(body);
