@@ -218,6 +218,18 @@ function towerMatte(scene,cx,cy,cz,haze){const loader=new THREE.TextureLoader();
  const day=board('tower_day.webp',TOWER_PHOTO.day,{});
  day.material.onBeforeCompile=sh=>{sh.uniforms.uHaze={value:haze};sh.fragmentShader=sh.fragmentShader.replace('void main() {','uniform vec3 uHaze;\nvoid main() {').replace('#include <map_fragment>','#include <map_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,uHaze,.2);');};
  const night=board('tower_night.jpg',TOWER_PHOTO.night,{blending:THREE.AdditiveBlending,color:0x000000});night.renderOrder=0;night.visible=false;
+ // The JPEG includes a faint sky and compression noise. Key on linear light
+ // so only lamps, their glow and the beacon contribute to the live sky.
+ night.material.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+   #include <map_fragment>
+   vec2 edgeDist=min(vMapUv,1.0-vMapUv);
+   float feather=smoothstep(0.,.14,edgeDist.x)*smoothstep(0.,.055,edgeDist.y);
+   float brightness=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+   diffuseColor.a*=feather*smoothstep(.0025,.018,brightness);
+   if(diffuseColor.a<.001) discard;
+  `);
+ };
  TOWER.face=camera=>{const a=Math.atan2(camera.position.x-cx,camera.position.z-cz);day.rotation.y=night.rotation.y=a;};
  TOWER.light=(level,low,dark)=>{day.material.color.setRGB(level,level*(1-.1*low),level*(1-.22*low));night.material.color.setScalar(dark*1.15);night.visible=dark>.01;};}
 function tower(scene,cx,cy,cz,haze){

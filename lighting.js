@@ -91,7 +91,26 @@ export function streetLights(scene, lamps) {
 export function ridingLights(rig) {
   const brake = [],
     front = [];
+  // Lift the dark upholstery and paint at grazing angles under the blue
+  // sky without adding another scene-wide light to every material.
+  const rim = (shader) => {
+    shader.uniforms.skyFill = pavement.nightLight;
+    shader.fragmentShader =
+      "uniform float skyFill;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `float edgeLight = 1. - clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+       outgoingLight += vec3(.034,.058,.094) * skyFill * (.085 + edgeLight * edgeLight);
+       #include <opaque_fragment>
+      `
+      );
+  };
   rig.traverse((o) => {
+    if (
+      o.material?.isMeshStandardMaterial &&
+      /^(leather|plastic|paint|dark_metal|fabric|m014_body|m014_head)$/.test(o.material.name)
+    )
+      o.material.onBeforeCompile = rim;
     if (o.material?.name === "tail") brake.push(o.material);
     if (o.material?.name === "led") front.push(o.material);
   });
@@ -101,7 +120,7 @@ export function ridingLights(rig) {
   rig.add(light, light.target);
   return (vehicle) => {
     const night = pavement.nightLight.value;
-    light.intensity = vehicle.state === "riding" ? 16 * night : 0;
+    light.intensity = vehicle.state === "riding" ? 26 * night : 0;
     for (const m of front) m.emissiveIntensity = 0.3 + 3 * night;
     for (const m of brake) m.emissiveIntensity = vehicle.braking ? 5 : 0.28 + 1.6 * night;
   };

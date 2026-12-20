@@ -1054,9 +1054,9 @@ function animate() {
   if (!started) {
     const portrait = camera.aspect < 0.94;
     const t = performance.now() * 0.00018;
-    const x = portrait ? -0.48 : Math.min(1, camera.aspect / 1.53) * (-1.34 + 0.16 * Math.sin(t));
-    desired.set(pos.x + x, pos.y + (portrait ? 1.22 : 1.27), pos.z + (portrait ? 3.9 : 3.14));
-    look.set(desired.x - (portrait ? 0.12 : 0.49), desired.y + (portrait ? 1.5 : -0.08), desired.z - 10);
+    const x = portrait ? -0.45 : Math.min(1, camera.aspect / 1.53) * (-1.39 + 0.12 * Math.sin(t));
+    desired.set(pos.x + x, pos.y + (portrait ? 1.22 : 1.27), pos.z + (portrait ? 4.26 : 3.42));
+    look.set(desired.x - (portrait ? 0.2 : 0.49), desired.y + (portrait ? 1.73 : -0.08), desired.z - 10);
     camera.position.copy(desired);
     jets.forEach((j) => (j.visible = false));
   } else {
