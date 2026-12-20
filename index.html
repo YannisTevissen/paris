@@ -1,1 +1,153 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Power-wheelchair freestyle through a Paris-inspired 3D playground."><title>Paris / Overdrive</title><link rel="stylesheet" href="style.css"></head><body><div id="loading"><strong>PARIS / OVERDRIVE</strong><span id="load-status">Loading scanned surfaces…</span></div><div id="damage-flash"></div><div id="world"></div><div class="vignette"></div><header><a class="brand" href="#">PARIS<span>/</span>OVERDRIVE<small>POWERED DIFFERENTLY.</small></a><div class="location"><span class="live"></span> TROCADÉRO PLAYGROUND <small>PARIS, FRANCE · GOLDEN HOUR</small></div><button id="photo-button">PHOTO / RAY TRACE <span>P</span></button><button id="help" aria-label="Open controls">CONTROLS <span>?</span></button></header><main><div class="session"><span class="eyebrow">FREE RIDE / SESSION 01</span><h1>The city is<br>your playground<span>.</span></h1><p>No limits. Just a different set of wheels.</p><button id="start">LET’S RIDE <span>↗</span></button><div class="session-meta">F5-INSPIRED POWER CHAIR <i>•</i> MOMENTUM / FREESTYLE</div></div><div class="health"><span>RIDER HEALTH <b id="health-value">100</b></span><div><i id="health-fill"></i></div></div><div class="scorepanel"><span class="eyebrow">SESSION SCORE</span><div id="score">000000</div><small>BEST <b id="best">0</b></small></div><div id="stunt-live" hidden><b id="stunt-name"></b><span id="stunt-readout"></span></div><div id="trick" aria-live="polite"></div><div class="objective"><span class="challenge">TODAY’S LINE</span><strong id="challenge">01 / Get some air</strong><p id="challengeDesc">Hit a ramp or jump to start your first combo.</p><div class="progress"><i id="progress"></i></div></div><div class="telemetry"><div class="speed"><span id="speed">0</span><small>KM/H</small></div><div class="nitro"><div><b>NITRO</b><span>SHIFT</span></div><div class="meter"><i id="nitro"></i></div></div></div><div class="bottom"><div><span class="key">W A S D</span> DRIVE <span class="key">SPACE</span> JUMP <span class="key">SHIFT</span> NITRO <span class="key">E + DIRECTION</span> LEAN <span class="key">DRAG</span> JOYSTICK</div><span class="edition">EXPERIMENTAL BUILD <i>015</i></span></div><div class="map"><canvas id="map" width="160" height="160"></canvas><span>N ↑ &nbsp; FREE ROAM</span></div><div id="touch"><button data-key="Space">JUMP</button><button data-key="ShiftLeft">NITRO</button><button data-key="KeyE">LEAN</button><button data-key="KeyF">FLIP</button></div></main><div id="crash" hidden><span>SESSION INTERRUPTED</span><h2 id="crash-title">WIPED OUT</h2><p id="crash-detail"></p><button id="respawn">RESPAWN ↗</button><small>R to reset · Session score is kept</small></div><div id="photo-panel" hidden><span id="photo-status">Preparing ray-traced scene…</span><button id="save-photo">SAVE PNG</button><button id="exit-photo">BACK TO RIDING / P</button></div><dialog id="dialog"><button id="close" aria-label="Close controls">×</button><span class="eyebrow">MAKE YOUR OWN LINE</span><h2>Built to go beyond.</h2><p>Four controls. About 50 km/h on the motor, 90+ on nitro. Your momentum does the rest.</p><dl><dt>WASD / Arrows</dt><dd>Drive & steer. S brakes, then reverses. Release to coast.</dd><dt>Space</dt><dd>Jump / hop off a bar</dd><dt>Shift</dt><dd>Nitro boost</dd><dt>Hold E + direction</dt><dd>Lean front, rear, left or right</dd><dt>F / G in the air</dt><dd>Front flip / back flip. Press again for another turn; land it level.</dd><dt>Joystick</dt><dd>Press anywhere on the view and drag, like a power-chair stick: forward drives, back reverses, sideways turns (on the spot when stopped). Let go to stop. Right-drag leans, right click or wheel click jumps, scroll up for nitro. Gamepads work too: left stick, A jump, RT nitro, LB lean.</dd></dl><p>Build some speed, then hold E and a direction to lift the wheels. Tap to balance; release early to settle back down. Lean too far and you’ll tip over.</p><p>Bars catch automatically when you descend onto them in line. Keep your balance and carry your momentum to the end.</p><p class="fine">Hard impacts and awkward landings can end a run. Reset with R; change view with C. Use the photo button to pause and trace light. <a href="credits.html" target="_blank" rel="noopener">Asset credits</a>.</p><button id="resume">BACK TO THE STREETS ↗</button></dialog><div id="stick" aria-hidden="true"><i id="stick-knob"></i></div><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/examples/jsm/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script><script type="module" src="game.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="description" content="Power-wheelchair freestyle in a Paris-inspired 3D playground." />
+    <title>Paris / Overdrive</title>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="style.css?v=16" />
+  </head>
+  <body>
+    <div id="loading" role="status">
+      <strong>Paris <em>Overdrive</em></strong>
+      <div class="loader"></div>
+      <span id="load-status">Loading the square…</span>
+    </div>
+    <div id="world"></div>
+    <div id="damage-flash"></div>
+    <div class="vignette"></div>
+    <header>
+      <div class="location">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
+          <circle cx="12" cy="10" r="2.8" />
+        </svg>
+        Trocadéro <span>Paris, FR</span>
+      </div>
+      <nav aria-label="Game options">
+        <button id="time" title="Cycle time of day" aria-label="Change time of day">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 6v6l4 2" />
+          </svg>
+          <span id="clock"></span><span id="period">Live</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+        <button id="photo-button" aria-label="Ray-traced photo mode" title="Photo mode (P)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h4l2-3h6l2 3h4v13H3Z" />
+            <circle cx="12" cy="13" r="4" />
+          </svg>
+          <span>Photo</span>
+        </button>
+        <button id="help" aria-label="Open controls">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 5h20v14H2ZM6 10h.2m3.7 0h.2m3.7 0h.2m3.7 0h.2M8 14h8" />
+          </svg>
+          <span>Controls</span>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <div class="session">
+        <div class="eyebrow"><i></i>Power chair freestyle</div>
+        <h1>Paris <em>Overdrive</em></h1>
+        <button id="start">
+          Let’s ride <svg viewBox="0 0 32 20" aria-hidden="true"><path d="M1 10h28m-9-9 9 9-9 9" /></svg>
+        </button>
+      </div>
+      <div class="bottom">
+        <div><kbd>WASD</kbd> Drive <kbd>Space</kbd> Jump <kbd>Shift</kbd> Nitro <kbd>E</kbd> Lean</div>
+        <div class="gesture">Drag to steer</div>
+        <span class="best">Personal best <b id="best">0</b></span>
+      </div>
+      <button id="pause" aria-label="Pause and open controls">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" /></svg>
+      </button>
+      <div class="health">
+        Rider health <b id="health-value">100</b>
+        <div><i id="health-fill"></i></div>
+      </div>
+      <div class="scorepanel">Score <span id="score">000000</span></div>
+      <div id="stunt-live" hidden><b id="stunt-name"></b><span id="stunt-readout"></span></div>
+      <div id="trick" aria-live="polite"></div>
+      <div class="telemetry">
+        <div class="speed"><span id="speed">0</span> km/h</div>
+        <div class="nitro">
+          Nitro
+          <div class="meter"><i id="nitro"></i></div>
+        </div>
+      </div>
+      <div class="map"><canvas id="map" width="160" height="160"></canvas><span>N ↑ &nbsp; Free roam</span></div>
+      <div id="touch">
+        <button data-key="Space">Jump</button><button data-key="ShiftLeft">Nitro</button>
+        <button data-key="KeyE">Lean</button><button data-key="KeyF">Flip</button>
+      </div>
+    </main>
+    <div id="crash" hidden>
+      <span>Session interrupted</span>
+      <h2 id="crash-title">Wiped out</h2>
+      <p id="crash-detail"></p>
+      <button id="respawn">Respawn ↗</button><small>R to reset · Session score is kept</small>
+    </div>
+    <div id="photo-panel" hidden>
+      <span id="photo-status">Preparing ray-traced scene…</span><button id="save-photo">Save PNG</button
+      ><button id="exit-photo">Return / P</button>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <button id="close" aria-label="Close controls">×</button>
+      <h2 id="dialog-title">Controls</h2>
+      <dl>
+        <dt>WASD / Arrows</dt>
+        <dd>Drive and turn. Pull back to brake, then reverse.</dd>
+        <dt>Drag</dt>
+        <dd>Push further for speed. Drag sideways to pivot. Right-drag to lean.</dd>
+        <dt>Space / Right click</dt>
+        <dd>Jump or hop off a rail.</dd>
+        <dt>Shift / Scroll up</dt>
+        <dd>Boost. Turn sharply at speed to drift.</dd>
+        <dt>E + direction</dt>
+        <dd>Lift the wheels. Release early to recover.</dd>
+        <dt>F / G in the air</dt>
+        <dd>Front flip or backflip. Land level.</dd>
+        <dt>Gamepad</dt>
+        <dd>Left stick to drive, A to jump, RT for nitro, LB to lean.</dd>
+        <dt>C / M / P</dt>
+        <dd>Switch camera, toggle map, take a ray-traced photo.</dd>
+        <dt>R / T</dt>
+        <dd>Reset the chair or advance one hour.</dd>
+      </dl>
+      <p>To grind, approach in line and land on the bar. Balance until the end to bank your score.</p>
+      <div class="options">
+        <button id="change-time">Time of day</button><button id="view">Camera</button
+        ><button id="toggle-map">Map</button>
+      </div>
+      <button id="resume">Back to game ↗</button>
+      <footer><a href="credits.html" target="_blank" rel="noopener">Asset credits</a> · Build 016</footer>
+    </dialog>
+    <div id="stick" aria-hidden="true"><i id="stick-knob"></i></div>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "./cars.js": "./cars.js?v=16",
+          "./daylight.js": "./daylight.js?v=16",
+          "./dynprops.js": "./dynprops.js?v=16",
+          "./glass.js": "./glass.js?v=16",
+          "./materials.js": "./materials.js?v=16",
+          "./physics.js": "./physics.js?v=16",
+          "./props.js": "./props.js?v=16",
+          "./reflections.js": "./reflections.js?v=16",
+          "./rendering.js": "./rendering.js?v=16",
+          "./square_props.js": "./square_props.js?v=16",
+          "./effects.js": "./effects.js?v=16",
+          "./lighting.js": "./lighting.js?v=16",
+          "./pavement.js": "./pavement.js?v=16"
+        }
+      }
+    </script>
+    <script type="module" src="game.js?v=16"></script>
+  </body>
+</html>

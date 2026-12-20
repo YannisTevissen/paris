@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 // Scanned PBR surfaces plus shader patches that hide tiling: stochastic sampling,
 // per-slab offsets, world-space colour variation, grime near the ground and wet patches.
+import {pavement} from './pavement.js';
 let seed=1301;function random(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 const noiseGrid=Array.from({length:1024},()=>random()*2-1);function noise(x,y,period){const ix=Math.floor(x),iy=Math.floor(y);let fx=x-ix,fy=y-iy;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);const at=(a,b)=>noiseGrid[(a%period)+(b%period)*32];return (at(ix,iy)*(1-fx)+at(ix+1,iy)*fx)*(1-fy)+(at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx)*fy;}
 function canvas(w=1024,h=w){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
@@ -34,7 +35,10 @@ float ntHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);retur
 vec2 ntHash2(vec2 p){return vec2(ntHash(p),ntHash(p+19.19));}
 float ntNoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(ntHash(i),ntHash(i+vec2(1,0)),u.x),mix(ntHash(i+vec2(0,1)),ntHash(i+vec2(1,1)),u.x),u.y);}
 float ntFbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*ntNoise(p);p=p*2.03+17.1;a*=.5;}return s;}
-vec2 ntOffA=vec2(0),ntOffB=vec2(0),ntDx=vec2(0),ntDy=vec2(0),ntDistort=vec2(0);float ntW=0.;float ntWet=0.;float ntJoint=0.;float ntCell=.5;
+vec2 ntOffA=vec2(0),ntOffB=vec2(0),ntDx=vec2(0),ntDy=vec2(0),ntDistort=vec2(0);float ntW=0.;float ntWet=0.;float ntPool=0.;
+#ifdef NT_REFLECT
+uniform sampler2D streetMap;uniform float nightLight,waterClock;
+#endiffloat ntJoint=0.;float ntCell=.5;
 vec4 ntSample(sampler2D s,vec2 uv){
 #ifdef NT_TILE
  vec4 a=textureGrad(s,uv+ntOffA,ntDx,ntDy);if(ntW<.001)return a;vec4 b=textureGrad(s,uv+ntOffB,ntDx,ntDy);return mix(a,b,ntW);
@@ -57,13 +61,20 @@ void ntSetup(vec2 uv){
  ntOffA=sin(vec2(3.,7.)*ia)*vec2(.71,.53)+ia*.37;ntOffB=sin(vec2(3.,7.)*(ia+1.))*vec2(.71,.53)+(ia+1.)*.37;ntW=smoothstep(.25,.75,f);
 #endif
 #ifdef NT_WET
- float puddle=ntFbm(vNtWorld.xz*.12+3.1)*.85+ntFbm(vNtWorld.xz*.035+9.7)*.25+ntNoise(vNtWorld.xz*.9)*.06;ntWet=smoothstep(.66-NT_WET*.12,.7-NT_WET*.12,puddle)*step(.6,vNtNormal.y);
+ #ifdef NT_REFLECT
+ vec2 field=texture2D(streetMap,vNtWorld.xz/256.+.5).rg;
+ float pits=(ntNoise(vNtWorld.xz*4.8)-.5)*.045;
+ ntWet=smoothstep(.555,.67,field.r+pits)*smoothstep(.65,.97,vNtNormal.y);
+ ntPool=field.g*nightLight;
+ #else
+ ntWet=smoothstep(.62,.75,ntFbm(vNtWorld.xz*.12))*step(.6,vNtNormal.y);
+ #endif
 #endif
 }`;
 export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)};if(o.noTile!==false)defines.NT_TILE='';if(o.slabs){defines.NT_SLABS=`vec2(${o.slabs[0].toFixed(3)},${o.slabs[1].toFixed(3)})`;defines.NT_JOINT=(o.joint??.012).toFixed(4);defines.NT_TILE='';}if(o.wet)defines.NT_WET=o.wet.toFixed(3);if(o.reflect)defines.NT_REFLECT='';
  const macro=(o.macro??0).toFixed(3),grime=(o.grime??0).toFixed(3),streaks=(o.streaks??0).toFixed(3),slabTint=(o.slabTint??.18).toFixed(3),base=(o.base??0).toFixed(3);
  m.defines={...(m.defines||{}),...defines};
- m.onBeforeCompile=shader=>{if(o.reflect)Object.assign(shader.uniforms,reflectionUniforms);
+ m.onBeforeCompile=shader=>{if(o.reflect)Object.assign(shader.uniforms,reflectionUniforms,pavement);
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vNtWorld;varying vec3 vNtNormal;').replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
  vec4 ntW4=vec4(transformed,1.);
  #ifdef USE_INSTANCING
@@ -110,7 +121,7 @@ export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)}
  roughnessFactor=mix(roughnessFactor,1.,ntJoint*.6);
 #endif
 #ifdef NT_WET
- roughnessFactor=mix(roughnessFactor,.06,ntWet);
+ roughnessFactor=mix(roughnessFactor,.115,ntWet);
 #endif`).replace('#include <normal_fragment_maps>',`#if defined( USE_NORMALMAP_TANGENTSPACE )
  vec3 mapN=ntSample(normalMap,vNormalMapUv).xyz*2.-1.;mapN.xy*=normalScale;mapN.xy+=ntBevel*step(.6,vNtNormal.y);ntDistort=mapN.xy;
  #ifdef NT_WET
@@ -120,9 +131,18 @@ export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)}
 #else
  #include <normal_fragment_maps>
 #endif`).replace('#include <opaque_fragment>',`#ifdef NT_REFLECT
-{vec4 rc=reflectMatrix*vec4(vNtWorld,1.);vec2 ruv=rc.xy/rc.w+ntDistort*mix(.03,.006,ntWet);vec3 refl=texture2D(tReflect,clamp(ruv,.001,.999)).rgb;
- float fres=.04+.96*pow(1.-saturate(dot(normalize(normal),normalize(vViewPosition))),5.);
- float w=reflectStrength*mix(.16*fres*(1.-roughnessFactor),.3+.7*fres,ntWet);outgoingLight=mix(outgoingLight,refl,clamp(w,0.,.95));}
+{
+ vec4 rc=reflectMatrix*vec4(vNtWorld,1.);
+ vec2 ripples=sin(vNtWorld.xz*vec2(16.7,23.2)+waterClock*vec2(1.7,-2.1)+vNtWorld.zx*5.);
+ vec2 ruv=rc.xy/max(rc.w,.001)+ntDistort*mix(.023,.007,ntWet)+.00085*ripples*ntWet;
+ vec2 bounds=smoothstep(vec2(0.),vec2(.045),min(ruv,1.-ruv));
+ float lod=mix(3.2,.65,ntWet)+length(ntDistort)*2.;
+ vec3 refl=textureLod(tReflect,clamp(ruv,.001,.999),lod).rgb;
+ float fres=.025+.975*pow(1.-saturate(dot(normalize(normal),normalize(vViewPosition))),5.);
+ float w=reflectStrength*bounds.x*bounds.y*mix(.24*fres*(1.-roughnessFactor),.12+.78*fres,ntWet);
+ outgoingLight+=diffuseColor.rgb*vec3(1.,.51,.19)*ntPool*1.25;
+ outgoingLight=mix(outgoingLight,refl,clamp(w,0.,.9));
+}
 #endif
 #include <opaque_fragment>`);
  };

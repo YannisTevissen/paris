@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
 import {surface,railingTexture} from './materials.js';
+import {groundHeight} from './street.js';
 import {placeModel} from './models.js';
 let MODELS={};
 // Paris street furniture: cast-iron lamps, bollards, benches, a Wallace fountain,
@@ -25,7 +26,7 @@ function posterTexture(){const c=document.createElement('canvas');c.width=1024;c
 
 // Lamp positions, so the night lighting can put real light pools under the nearest ones.
 export const LAMPS=[];
-function lamp(B,M,x,z,obstacles,ry=0){LAMPS.push({x,z});if(placeModel(B,MODELS.street_lamp_01,x,0,z,ry+Math.PI/4,1.15)){obstacles.push({x,z,w:.5,d:.5,h:4.5,label:'Lamp post impact'});return;}B.add(LAMP,M.iron,x,0,z);B.push(x,3.62,z,ry);
+function lamp(B,M,x,z,obstacles,ry=0){LAMPS.push({x,z});if(placeModel(B,MODELS.street_lamp_01,x,groundHeight(x,z),z,ry+Math.PI/4,1.15)){obstacles.push({x,z,w:.5,d:.5,h:4.5,label:'Lamp post impact'});return;}B.add(LAMP,M.iron,x,0,z);B.push(x,3.62,z,ry);
  const lo=.13,hi=.26,y0=.1,y1=.72;for(let k=0;k<4;k++){const a=k*Math.PI/2+Math.PI/4;const c=(r,y)=>[Math.cos(a)*r*Math.SQRT2,y,Math.sin(a)*r*Math.SQRT2];const d=(r,y)=>[Math.cos(a+Math.PI/2)*r*Math.SQRT2,y,Math.sin(a+Math.PI/2)*r*Math.SQRT2];B.quad(M.lantern,c(lo,y0),d(lo,y0),d(hi,y1),c(hi,y1));B.box(.025,.64,.025,M.iron,Math.cos(a)*((lo+hi)/2)*Math.SQRT2,.41,Math.sin(a)*((lo+hi)/2)*Math.SQRT2,0,0,0);}
  B.add(lathe([[0,0],[.15,0],[.15,.1],[0,.1]],4),M.iron,0,0,0,0,Math.PI/4);B.add(lathe([[0,0],[.36,0],[.36,.04],[.2,.16],[.06,.3],[0,.33]],4),M.iron,0,y1,0,0,Math.PI/4);B.add(FINIAL,M.iron,0,y1+.3,0);B.pop();
  obstacles.push({x,z,w:.5,d:.5,h:4.5,label:'Lamp post impact'});}
@@ -91,7 +92,7 @@ export function furnish(scene,obstacles,models={}){MODELS=models;const M=materia
  for(const z of [-10,4,18,32])lamp(B,M,-24.5,z,obstacles);
  for(const z of [-10,4,18,50])lamp(B,M,24.5,z,obstacles);
  for(const x of [-36,-20,-4,12])lamp(B,M,x,-49.6,obstacles);
- for(const x of [-9,9])lamp(B,M,x,26,obstacles);
+ for(const x of [-9,9])for(const z of [26,10,-10,-28])lamp(B,M,x,z,obstacles);
  wallace(B,M,-71.5,9,obstacles);morris(B,M,71.5,-27,obstacles);
  terrace(B,M,-20,-9,82.9,obstacles);terrace(B,M,26,34,82.9,obstacles);
  return B.build(scene);}

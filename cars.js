@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
+import {pavement} from './pavement.js';
 import {roadHeight} from './street.js';
 // Parallel-parked Paris cars. Bodies are lofted shells (cross-sections along the length) so the
 // panels curve and clear-coat reflections roll across them; glass cabins lean inwards.
@@ -64,10 +65,20 @@ export function parkCars(scene,obstacles){const M=shared(),B=new Builder();const
 // Moving traffic: right-hand lanes on both avenues, simple car-following that brakes for the
 // car ahead and for the chair, wrapping at the ends of the street. Each car is a moving obstacle.
 export function createTraffic(scene,obstacles){const M=shared(),types=['hatch','saloon','hatch','van','saloon'];const lanes=[{z:74.5,dir:1},{z:68.5,dir:-1},{z:-68.5,dir:1},{z:-74.5,dir:-1}];const cars=[];
- lanes.forEach((lane,li)=>{for(let k=0;k<3;k++){const type=types[(li*3+k)%types.length],group=new THREE.Group(),B=new Builder();car(B,M,0,0,0,type,M.paints[Math.floor(rand()*M.paints.length)]);B.build(group);group.traverse(o=>{o.userData.static=true;});scene.add(group);
-  const c={group,lane,type,L:TYPES[type].L,x:-120+k*82+li*17+rand()*10,speed:9+rand()*3,cruise:9+rand()*3.5};c.ob={x:c.x,z:lane.z,w:c.L,d:1.9,h:1.6,label:'Car impact'};obstacles.push(c.ob);cars.push(c);}});
+ lanes.forEach((lane,li)=>{for(let k=0;k<3;k++){const type=types[(li*3+k)%types.length],group=new THREE.Group(),B=new Builder();car(B,M,0,0,0,type,M.paints[Math.floor(rand()*M.paints.length)]);const lamps=[];
+  for(const mesh of B.build(group)){
+   if(/^(headlamp|taillamp)/.test(mesh.material.name)){
+    const head=mesh.material.name.startsWith('head');
+    mesh.material=mesh.material.clone();
+    mesh.material.emissive.setHex(head?0xfff2d2:0xff2610);
+    lamps.push({m:mesh.material,head});
+   }
+  }
+  group.traverse(o=>{o.userData.static=true;});scene.add(group);
+  const c={group,lane,type,lamps,L:TYPES[type].L,x:-120+k*82+li*17+rand()*10,speed:9+rand()*3,cruise:9+rand()*3.5};c.ob={x:c.x,z:lane.z,w:c.L,d:1.9,h:1.6,label:'Car impact'};obstacles.push(c.ob);cars.push(c);}});
  return (dt,player)=>{for(const c of cars){const d=c.lane.dir;let target=c.cruise;
   for(const o of cars)if(o!==c&&o.lane===c.lane){let gap=(o.x-c.x)*d;if(gap<-130)gap+=260;if(gap>0&&gap<16)target=Math.min(target,Math.max(0,(gap-c.L/2-o.L/2-2.5)*1.3));}
   const ahead=(player.x-c.x)*d;if(Math.abs(player.z-c.lane.z)<2.4&&ahead>0&&ahead<18)target=Math.min(target,Math.max(0,(ahead-c.L/2-2.2)*1.1));
   c.speed+=Math.max(-8*dt,Math.min(3*dt,target-c.speed));c.x+=d*c.speed*dt;if(c.x*d>132)c.x-=d*264;
-  c.group.position.set(c.x,roadHeight(0,c.lane.z),c.lane.z);c.group.rotation.y=d>0?0:Math.PI;c.ob.x=c.x;}};}
+  c.group.position.set(c.x,roadHeight(0,c.lane.z),c.lane.z);c.group.rotation.y=d>0?0:Math.PI;c.ob.x=c.x;c.ob.vx=d*c.speed;
+  for(const {m,head} of c.lamps)m.emissiveIntensity=head?.08+3.1*pavement.nightLight.value:target<c.speed-.4?4:.12+1.25*pavement.nightLight.value;}};}

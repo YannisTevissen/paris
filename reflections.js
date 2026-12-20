@@ -4,7 +4,7 @@ import {reflectionUniforms} from './materials.js';
 // at reduced resolution with an oblique near plane, and ground shaders sample it in puddles.
 export class GroundReflection{
  constructor(renderer,scene,camera,scale=.5){this.renderer=renderer;this.scene=scene;this.camera=camera;this.scale=scale;
-  this.target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:0});this.target.texture.generateMipmaps=false;
+  this.target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:0});this.target.texture.generateMipmaps=true;this.target.texture.minFilter=THREE.LinearMipmapLinearFilter;
   this.mirror=new THREE.PerspectiveCamera();this.normal=new THREE.Vector3(0,1,0);this.plane=new THREE.Plane();this.clip=new THREE.Vector4();this.q=new THREE.Vector4();
   this.view=new THREE.Vector3();this.target3=new THREE.Vector3();this.look=new THREE.Vector3();this.rot=new THREE.Matrix4();this.cam=new THREE.Vector3();
   reflectionUniforms.tReflect.value=this.target.texture;this.hidden=[];this.enabled=true;}
