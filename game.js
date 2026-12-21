@@ -12,6 +12,7 @@ import { loadModels, loadGLB } from "./models.js";
 
 import { createVehicle, jumpVehicle, stepVehicle, hurtVehicle, flipVehicle } from "./physics.js";
 
+import { RideCamera } from "./camera.js";
 import { Visuals } from "./rendering.js";
 import { buildSkatepark } from "./skatepark.js";
 import { buildPlaza } from "./plaza.js";
@@ -97,7 +98,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.86;
 $("world").appendChild(renderer.domElement);
-const camera = new THREE.PerspectiveCamera(54, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.15, 3200);
+const camera = new THREE.PerspectiveCamera(54, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.24, 3200);
 const hemi = new THREE.HemisphereLight("#dfe9ff", "#6b5f4a", 0.18);
 scene.add(hemi); // Sun carries most of the light; the sky only fills, so shadows and drifting cloud shade read.
 const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.5), 5.6);
@@ -213,16 +214,18 @@ function start() {
   document.querySelector(".session").inert = true;
 }
 function cycleTime() {
+  visuals.resetHistory();
   const modes = ["Live", "Sunset", "Night", "Day"];
   daylight.setMode(modes[(modes.indexOf(daylight.mode) + 1) % modes.length]);
   daylight.update(performance.now() * 0.001);
 }
 $("time").onclick = cycleTime;
 $("pause").onclick = openHelp;
-$("view").onclick = () => {
+function cycleCamera() {
   cameraMode = (cameraMode + 1) % 3;
   $("view").textContent = ["Chase", "Wide", "Close"][cameraMode];
-};
+}
+$("view").onclick = cycleCamera;
 $("toggle-map").onclick = () =>
   ($("toggle-map").textContent = document.body.classList.toggle("show-map") ? "Hide map" : "Show map");
 $("change-time").onclick = () => {
@@ -243,14 +246,16 @@ function reset() {
   accumulator = 0;
   pos.set(0, terrain(0, 26), 26);
   vehicle.y = pos.y;
-  camYaw = Math.PI;
+  prior.set(vehicle.x, vehicle.y, vehicle.z);
+  priorYaw = vehicle.yaw;
+  follow.reset();
+  visuals.resetHistory();
   landingShake = boostGlow = 0;
   stick.id = null;
   stick.x = stick.y = stick.boost = 0;
   showStick(false);
   for (const a of [chassis.lean, chassis.side, chassis.pitch, chassis.roll]) a.v = a.x = 0;
   chassis.accel = chassis.lat = chassis.air = 0;
-  camera.position.set(0, 1.85, 30.1);
   speed = 0;
   vy = 0;
   heading = Math.PI;
@@ -332,10 +337,11 @@ addEventListener("keydown", (e) => {
   }
   if (paused) return;
   if (e.code === "KeyR") reset();
-  if (e.code === "KeyC") cameraMode = (cameraMode + 1) % 3;
+  if (e.code === "KeyC") cycleCamera();
   if (e.code === "KeyM") document.body.classList.toggle("show-map");
   if (e.code === "KeyT") {
     const stamp = daylight.step(1);
+    visuals.resetHistory();
     if (started) popup(stamp);
     return;
   }
@@ -460,7 +466,7 @@ function readPad() {
   if (!started && (Math.hypot(gp.axes[0] || 0, gp.axes[1] || 0) > 0.3 || b(0))) start();
   if (edge(0)) jump();
   if (edge(2)) flipVehicle(vehicle, 1);
-  if (edge(3)) cameraMode = (cameraMode + 1) % 3;
+  if (edge(3)) cycleCamera();
   if (edge(1)) reset();
   return { x: gp.axes[0] || 0, y: gp.axes[1] || 0, boost: b(7) || b(5), lean: b(4) || b(6) };
 }
@@ -521,9 +527,9 @@ applyClouds(scene);
 // The daylight system already supplies a filtered environment map. Keep
 // polished surfaces tied to that live sky when the clock changes.
 const clock = new THREE.Clock();
-const desired = new THREE.Vector3(),
-  look = new THREE.Vector3();
-let camYaw = Math.PI,
+const follow = new RideCamera(camera, cameraClearance);
+const prior = pos.clone();
+let priorYaw = heading,
   boostGlow = 0;
 const chassis = {
   accel: 0,
@@ -688,7 +694,6 @@ function updateSmoke(dt) {
     sp.material.opacity = sp.userData.life * 0.24;
   }
 }
-camera.position.set(-1.35, 1.39, 29.12);
 const mc = $("map").getContext("2d");
 function update(dt) {
   if (photoMode || photoBusy) return;
@@ -729,6 +734,8 @@ function update(dt) {
   const prevLong = vehicle.vx * Math.sin(vehicle.yaw) + vehicle.vz * Math.cos(vehicle.yaw);
   accumulator += dt;
   while (accumulator >= 1 / 120) {
+    prior.set(vehicle.x, vehicle.y, vehicle.z);
+    priorYaw = vehicle.yaw;
     const wasGrounded = vehicle.grounded;
     input.surface = surfaceUnder(vehicle);
     traffic(1 / 120, vehicle);
@@ -755,8 +762,11 @@ function update(dt) {
     if (crashRider.group.visible) crashRider.step(1 / 120, terrain, obstacles);
     accumulator -= 1 / 120;
   }
-  pos.set(vehicle.x, vehicle.y, vehicle.z);
-  heading = vehicle.yaw;
+  // Present a continuous pose between the two latest 120 Hz physics ticks.
+  const blend = accumulator * 120;
+  pos.set(vehicle.x, vehicle.y, vehicle.z).lerp(prior, 1 - blend);
+  const delta = vehicle.yaw - priorYaw;
+  heading = priorYaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * blend;
   grounded = vehicle.grounded;
   speed = Math.hypot(vehicle.vx, vehicle.vz);
   nitro = vehicle.nitro;
@@ -942,8 +952,9 @@ $("save-photo").onclick = () => {
   a.href = renderer.domElement.toDataURL("image/png");
   a.click();
 };
-function avoidCameraWalls(target, eye) {
-  const direction = eye.clone().sub(target);
+function cameraClearance(target, eye) {
+  const start = target.toArray(),
+    delta = eye.clone().sub(target).toArray();
   let nearest = 1;
   for (const o of obstacles) {
     if ((o.h ?? 35) < 2) continue;
@@ -951,8 +962,6 @@ function avoidCameraWalls(target, eye) {
       maxs = [o.x + o.w / 2 + 0.2, o.h ?? 35, o.z + o.d / 2 + 0.2];
     let low = 0,
       high = 1;
-    const start = target.toArray(),
-      delta = direction.toArray();
     for (let axis = 0; axis < 3; axis++) {
       if (Math.abs(delta[axis]) < 1e-6) {
         if (start[axis] < mins[axis] || start[axis] > maxs[axis]) {
@@ -970,7 +979,7 @@ function avoidCameraWalls(target, eye) {
     }
     if (low <= high && low > 0 && low < nearest) nearest = low;
   }
-  if (nearest < 1) eye.copy(target).addScaledVector(direction, Math.max(0.1, nearest - 0.04));
+  return nearest < 1 ? Math.max(0.1, nearest - 0.04) : 1;
 }
 function drawMap() {
   mc.clearRect(0, 0, 160, 160);
@@ -1034,11 +1043,11 @@ function animate() {
   }
   plaza.update(dt, performance.now() * 0.001);
   updateTrees(performance.now() * 0.001);
-  matte.update(camera);
+
   {
     const now = performance.now() * 0.001;
     daylight.update(now);
-    daylight.follow(camera, now);
+
     sunDir.copy(daylight.lightDir);
     if (sunDir.y < 0.12) {
       sunDir.y = 0.12;
@@ -1051,49 +1060,13 @@ function animate() {
   player.rotation.y = heading;
   shadow(vehicle, terrain(pos.x, pos.z));
   beam(vehicle);
-  if (!started) {
-    const portrait = camera.aspect < 0.94;
-    const t = performance.now() * 0.00018;
-    const x = portrait ? -0.45 : Math.min(1, camera.aspect / 1.53) * (-1.39 + 0.12 * Math.sin(t));
-    desired.set(pos.x + x, pos.y + (portrait ? 1.22 : 1.27), pos.z + (portrait ? 4.26 : 3.42));
-    look.set(desired.x - (portrait ? 0.2 : 0.49), desired.y + (portrait ? 1.73 : -0.08), desired.z - 10);
-    camera.position.copy(desired);
-    jets.forEach((j) => (j.visible = false));
-  } else {
-    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-    const travel = speed > 4 ? Math.atan2(vehicle.vx, vehicle.vz) : heading;
-    // Look into a bend but never swing the camera behind a reversing chair.
-    const aim = heading + THREE.MathUtils.clamp(wrap(travel - heading), -0.95, 0.95) * 0.42;
-    camYaw += wrap(aim - camYaw) * (1 - Math.exp(-dt * 6.8));
-    const dist = cameraMode === 1 ? 10 : cameraMode === 2 ? 2.85 : 4.05 + speed * 0.051;
-    const height = cameraMode === 1 ? 6.6 : cameraMode === 2 ? 1.53 : 1.72 + speed * 0.023;
-    desired.set(pos.x - Math.sin(camYaw) * dist, pos.y + height, pos.z - Math.cos(camYaw) * dist);
-    const ahead = 3.3 + speed * 0.33;
-    look.set(
-      pos.x + Math.sin(camYaw) * ahead,
-      pos.y + 1.06 + THREE.MathUtils.clamp(vehicle.vy * 0.08, -0.42, 0.65),
-      pos.z + Math.cos(camYaw) * ahead
-    );
-  }
-  const focus = player.position.clone();
-  focus.y += 1;
-  if (started) avoidCameraWalls(focus, desired);
-  camera.position.lerp(desired, 1 - Math.exp(-dt * (cameraMode === 0 ? 7 + speed * 0.2 : 4)));
-  if (started) avoidCameraWalls(focus, camera.position);
-  landingShake *= Math.exp(-dt * 8);
-  const now = performance.now() * 0.001,
-    shake = landingShake + boostGlow * 0.012 + Math.max(0, speed - 14) * 0.0007;
-  camera.position.x += Math.sin(now * 37.1) * shake * 0.6;
-  camera.position.y += Math.sin(now * 41.7 + 1.3) * shake;
-  camera.position.z += Math.sin(now * 33.3 + 2.1) * shake * 0.6;
-  camera.lookAt(look);
-  const targetFov = started
-    ? (cameraMode === 2 ? 60 : 56) + Math.min(speed, 30) * 0.49 + boostGlow * 6
-    : camera.aspect < 0.94
-      ? 62
-      : 54;
-  camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 4));
-  camera.updateProjectionMatrix();
+  const now = performance.now() * 0.001;
+  if (!started) jets.forEach((j) => (j.visible = false));
+  landingShake *= Math.exp(-dt * 10);
+  follow.update(dt, pos, heading, vehicle, started, cameraMode, boostGlow, landingShake, now);
+  visuals.lens.copy(follow.lens);
+  matte.update(camera);
+  daylight.follow(camera, now);
   updateStreaks(dt);
   updateSmoke(dt);
   updateSpray(dt);

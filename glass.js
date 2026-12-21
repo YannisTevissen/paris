@@ -4,9 +4,11 @@ import * as THREE from './vendor/three.module.js';
 // Per-vertex attributes: aRoom = (seed, roomWidth, roomHeight, kind 0 flat / 1 shop / 2 attic),
 // aWin = (pane offset x, pane offset y, pane width, pane height) inside that room, in metres.
 import {pavement} from './pavement.js';
+// The room coordinates and random seed are constant across each pane.
+// Interpolation noise in the seed used to switch distant lights on and off.
 const ROOM_GLSL=`
 uniform float nightLight;
-varying vec2 vPaneUv;varying vec4 vRoom;varying vec4 vWin;varying vec3 vGlassWorld;varying vec3 vGlassNormal;
+varying vec2 vPaneUv;flat in vec4 vRoom;flat in vec4 vWin;varying vec3 vGlassWorld;varying vec3 vGlassNormal;
 float gHash(float n){return fract(sin(n)*43758.5453);}
 vec3 gPick(float s,vec3 a,vec3 b,vec3 c,vec3 d){float k=floor(s*4.);return k<1.?a:k<2.?b:k<3.?c:d;}
 bool gBox(vec3 ro,vec3 rd,vec3 lo,vec3 hi,out float t,out vec3 n){vec3 inv=1./rd;vec3 t0=(lo-ro)*inv,t1=(hi-ro)*inv;vec3 tmin=min(t0,t1),tmax=max(t0,t1);float a=max(max(tmin.x,tmin.y),tmin.z),b=min(min(tmax.x,tmax.y),tmax.z);if(b<max(a,0.))return false;t=a;n=-sign(rd)*step(tmin.yzx,tmin.xyz)*step(tmin.zxy,tmin.xyz);return true;}
@@ -33,10 +35,10 @@ vec3 roomColor(){
  shade*=1.-.45*smoothstep(1.,size.z,p.z);
  float lit=step(gHash(seed*13.7),kind>.5&&kind<1.5?.92:.3);
  vec3 light=mix(vec3(.13,.135,.14),vec3(1.,.72,.42)*.9,lit);
- if(lit>.5)light*=.55+.45*smoothstep(3.5,.0,length(p.xz-vec2(size.x*.5,size.z*.45)));
+ if(lit>.5)light*=.55+.45*(1.-smoothstep(.0,3.5,length(p.xz-vec2(size.x*.5,size.z*.45))));
  vec3 c=col*shade*light;
  if(kind<.5||kind>1.5){float cz=.14;float tc=cz/max(rd.z,.001);vec2 q=ro.xy+rd.xy*tc;
-  float side=smoothstep(.22,.08,vPaneUv.x)+smoothstep(.78,.92,vPaneUv.x);float sheer=step(.45,gHash(seed*21.3))*.55;
+  float side=1.-smoothstep(.08,.22,vPaneUv.x)+smoothstep(.78,.92,vPaneUv.x);float sheer=step(.45,gHash(seed*21.3))*.55;
   float a=clamp(max(side*step(.4,gHash(seed*17.1)),sheer),0.,.92)*(.85+.15*sin(q.x*38.+seed));
   vec3 cloth=gPick(gHash(seed*19.1),vec3(.92,.9,.85),vec3(.85,.8,.7),vec3(.55,.18,.16),vec3(.25,.3,.42));
   c=mix(c,cloth*(lit>.5?vec3(1.,.78,.5)*.75:vec3(.22)),a);}
@@ -48,8 +50,8 @@ vec3 roomColor(){
 let shared=null;
 export function glassMaterial(){if(shared)return shared;const m=new THREE.MeshStandardMaterial({color:'#0b0d0e',roughness:.05,metalness:0,envMapIntensity:1.15});
  m.onBeforeCompile=s=>{s.uniforms.nightLight=pavement.nightLight;
-  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aRoom;attribute vec4 aWin;varying vec2 vPaneUv;varying vec4 vRoom;varying vec4 vWin;varying vec3 vGlassWorld;varying vec3 vGlassNormal;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPaneUv=uv;vRoom=aRoom;vWin=aWin;vGlassWorld=(modelMatrix*vec4(transformed,1.)).xyz;vGlassNormal=normalize(mat3(modelMatrix)*objectNormal);');
+  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aRoom;attribute vec4 aWin;varying vec2 vPaneUv;flat out vec4 vRoom;flat out vec4 vWin;varying vec3 vGlassWorld;varying vec3 vGlassNormal;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPaneUv=uv;vRoom=aRoom;vWin=aWin;vGlassWorld=(modelMatrix*vec4(transformed,1.)).xyz;vGlassNormal=normalize(mat3(modelMatrix)*objectNormal);');
   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+ROOM_GLSL).replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=roomColor()*1.35;');
- };m.customProgramCacheKey=()=>'interior-glass-v1';m.userData.attributes=['aRoom','aWin'];shared=m;return m;}
+ };m.customProgramCacheKey=()=>'interior-glass-v2';m.userData.attributes=['aRoom','aWin'];shared=m;return m;}
 // Room attributes for a pane geometry (uv must span 0..1 across the pane).
 export function roomAttributes(geometry,room,win){const n=geometry.attributes.position.count,a=new Float32Array(n*4),b=new Float32Array(n*4);for(let i=0;i<n;i++){a.set(room,i*4);b.set(win,i*4);}geometry.setAttribute('aRoom',new THREE.BufferAttribute(a,4));geometry.setAttribute('aWin',new THREE.BufferAttribute(b,4));return geometry;}
