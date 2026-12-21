@@ -5,13 +5,14 @@
     <meta name="robots" content="noindex,nofollow" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="description" content="Power-wheelchair freestyle in a Paris-inspired 3D playground." />
-    <title>Paris / Overdrive</title>
+    <title>Paris / Roue Libre</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23101718'/%3E%3Cpath d='M9 49 23 15h9L18 49zm15 0 14-34h9L33 49zm15 0 14-34h8L47 49z' fill='%23dcff4b'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="style.css?v=16.2" />
+    <link rel="stylesheet" href="style.css?v=18" />
   </head>
   <body>
     <div id="loading" role="status">
-      <strong>Paris <em>Overdrive</em></strong>
+      <strong>Paris <em>Roue Libre</em></strong>
       <div class="loader"></div>
       <span id="load-status">Loading the square…</span>
     </div>
@@ -27,6 +28,12 @@
         Trocadéro <span>Paris, FR</span>
       </div>
       <nav aria-label="Game options">
+        <label class="weather">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11A4.5 4.5 0 0 0 18 9 6.5 6.5 0 0 0 5.4 10 4 4 0 0 0 7 18Z"/></svg>
+          <span>Paris · …</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
+          <select aria-label="Météo"></select>
+        </label>
         <button id="time" title="Cycle time of day" aria-label="Change time of day">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
@@ -53,7 +60,7 @@
     <main>
       <div class="session">
         <div class="eyebrow"><i></i>Power chair freestyle</div>
-        <h1>Paris <em>Overdrive</em></h1>
+        <h1>Paris <em>Roue Libre</em></h1>
         <button id="start">
           Let’s ride <svg viewBox="0 0 32 20" aria-hidden="true"><path d="M1 10h28m-9-9 9 9-9 9" /></svg>
         </button>
@@ -72,6 +79,8 @@
       </div>
       <div class="scorepanel">Score <span id="score">000000</span></div>
       <div id="stunt-live" hidden><b id="stunt-name"></b><span id="stunt-readout"></span></div>
+      <button id="context" hidden></button>
+      <div id="trial" hidden></div>
       <div id="trick" aria-live="polite"></div>
       <div class="telemetry">
         <div class="speed"><span id="speed">0</span> km/h</div>
@@ -80,7 +89,7 @@
           <div class="meter"><i id="nitro"></i></div>
         </div>
       </div>
-      <div class="map"><canvas id="map" width="160" height="160"></canvas><span>N ↑ &nbsp; Free roam</span></div>
+      <div class="map"><canvas id="map" width="160" height="160"></canvas><span>N ↑ &nbsp; Trocadéro</span></div>
       <div id="touch">
         <button data-key="Space">Jump</button><button data-key="ShiftLeft">Nitro</button>
         <button data-key="KeyE">Lean</button><button data-key="KeyF">Flip</button>
@@ -116,43 +125,67 @@
         <dd>Left stick to drive, A to jump, RT for nitro, LB to lean.</dd>
         <dt>C / M / P</dt>
         <dd>Switch camera, toggle map, take a ray-traced photo.</dd>
+        <dt>X / D-pad ↑</dt>
+        <dd>Use the metro (M), refuel at the café (C) or start the time trial at the gallery (G).</dd>
         <dt>R / T</dt>
         <dd>Reset the chair or advance one hour.</dd>
       </dl>
       <p>To grind, approach in line and land on the bar. Balance until the end to bank your score.</p>
+      <div class="forecast"><label class="weather">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11A4.5 4.5 0 0 0 18 9 6.5 6.5 0 0 0 5.4 10 4 4 0 0 0 7 18Z"/></svg>
+          <span>Paris · …</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
+          <select aria-label="Météo"></select>
+        </label><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo</a></div>
       <div class="options">
         <button id="change-time">Time of day</button><button id="view">Camera</button
         ><button id="toggle-map">Map</button>
       </div>
+      <button id="challenge">Passage des Arts · Time trial ↗</button>
       <button id="resume">Back to game ↗</button>
-      <footer><a href="credits.html" target="_blank" rel="noopener">Asset credits</a> · Build 017</footer>
+      <footer><a href="credits.html" target="_blank" rel="noopener">Asset credits</a> · Build 018</footer>
     </dialog>
     <div id="stick" aria-hidden="true"><i id="stick-knob"></i></div>
     <script type="importmap">
       {
         "imports": {
           "three": "./vendor/three.module.js",
-          "./atmosphere.js": "./atmosphere.js?v=16.3",
-          "./camera.js": "./camera.js?v=17",
-          "./lens.js": "./lens.js?v=17",
-          "./cars.js": "./cars.js?v=16",
-          "./city.js": "./city.js?v=16.2",
-          "./daylight.js": "./daylight.js?v=16",
-          "./dynprops.js": "./dynprops.js?v=16",
-          "./glass.js": "./glass.js?v=17",
-          "./life.js": "./life.js?v=16.4",
-          "./materials.js": "./materials.js?v=16.1",
-          "./physics.js": "./physics.js?v=16",
-          "./props.js": "./props.js?v=16",
-          "./reflections.js": "./reflections.js?v=16",
-          "./rendering.js": "./rendering.js?v=17",
-          "./square_props.js": "./square_props.js?v=16",
-          "./effects.js": "./effects.js?v=16",
-          "./lighting.js": "./lighting.js?v=16.2",
-          "./pavement.js": "./pavement.js?v=16"
+          "./atmosphere.js": "./atmosphere.js?v=18",
+          "./camera.js": "./camera.js?v=18",
+          "./lens.js": "./lens.js?v=18",
+          "./cars.js": "./cars.js?v=18",
+          "./city.js": "./city.js?v=18",
+          "./daylight.js": "./daylight.js?v=18",
+          "./dynprops.js": "./dynprops.js?v=18",
+          "./glass.js": "./glass.js?v=18",
+          "./life.js": "./life.js?v=18",
+          "./materials.js": "./materials.js?v=18",
+          "./physics.js": "./physics.js?v=18",
+          "./props.js": "./props.js?v=18",
+          "./reflections.js": "./reflections.js?v=18",
+          "./rendering.js": "./rendering.js?v=18",
+          "./square_props.js": "./square_props.js?v=18",
+          "./effects.js": "./effects.js?v=18",
+          "./lighting.js": "./lighting.js?v=18",
+          "./pavement.js": "./pavement.js?v=18",
+          "./articulation.js": "./articulation.js?v=18",
+          "./avatar.js": "./avatar.js?v=18",
+          "./builder.js": "./builder.js?v=18",
+          "./contacts.js": "./contacts.js?v=18",
+          "./matte.js": "./matte.js?v=18",
+          "./models.js": "./models.js?v=18",
+          "./play.js": "./play.js?v=18",
+          "./plaza.js": "./plaza.js?v=18",
+          "./ragdoll.js": "./ragdoll.js?v=18",
+          "./skatepark.js": "./skatepark.js?v=18",
+          "./street.js": "./street.js?v=18",
+          "./stunts.js": "./stunts.js?v=18",
+          "./trees.js": "./trees.js?v=18",
+          "./weather.js": "./weather.js?v=18",
+          "./district.js": "./district.js?v=18"
         }
       }
     </script>
-    <script type="module" src="game.js?v=17"></script>
+    <script type="module" src="game.js?v=18"></script>
   </body>
 </html>

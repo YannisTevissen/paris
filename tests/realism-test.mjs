@@ -24,7 +24,7 @@ test("stopped chair reacts to oncoming traffic but not a receding car", () => {
 });
 test("a narrow opening fits the chair along its length, not sideways", () => {
   const v = createVehicle(),
-    wall = { x: 0.49, z: 26, w: 0.2, d: 4, h: 1 };
+    wall = { x: 0.53, z: 26, w: 0.2, d: 4, h: 1 };
   stepVehicle(v, {}, dt, flat, [wall]);
   assert.equal(v.x, 0);
   v.yaw = Math.PI / 2;

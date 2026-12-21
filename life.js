@@ -1,6 +1,8 @@
 import * as THREE from './vendor/three.module.js';
 import {clone as cloneSkinned} from './vendor/jsm/utils/SkeletonUtils.js';
 import {groundHeight} from './street.js';
+import {impactRig} from './articulation.js';
+import {projectBody} from './contacts.js';
 import {makeDog} from './play.js';
 // Ambient life, all instanced so the whole crowd costs a handful of draw calls:
 // pigeons that peck and take off when the chair comes close, plane leaves drifting down from
@@ -83,7 +85,7 @@ function crowd(scene,obstacles,models,clips){const routes=[];
   if(g.animations[0]){acts.walk=mixer.clipAction(g.animations[0]);}for(const [n,c] of Object.entries(C))acts[n]=mixer.clipAction(c);
   let head=null,hand=null;body.traverse(o=>{if(!head&&o.isBone&&/Head$/.test(o.name))head=o;if(!hand&&o.isBone&&/R_Hand$|R Hand$/.test(o.name))hand=o;});
   const p={kind,body,mixer,acts,head,hand,cur:null,yaw:0,x:0,z:0,v:0,state:'walk',t:0,tilt:0,spin:0,fx:0,fz:0,slide:0,look:0,pace:(g.userData.pace||1.2)*k,...opts};
-  p.ob={x:p.x,z:p.z,w:.5,d:.5,h:1.8,label:'Pedestrian',soft:true};obstacles.push(p.ob);people.push(p);return p;};
+  p.flex=impactRig(body);p.ob={x:p.x,z:p.z,w:.5,d:.5,h:1.8,label:'Pedestrian',soft:true};obstacles.push(p.ob);people.push(p);return p;};
  const play=(p,name,fade=.5)=>{const a=p.acts[name]||p.acts.walk;if(!a||p.cur===a)return;a.reset();a.time=rand()*a.getClip().duration;a.play();if(p.cur)p.cur.crossFadeTo(a,fade,false);p.cur=a;};
  for(let i=0;i<52;i++){const r=routes[i%routes.length],u=r.a0+rand()*(r.a1-r.a0),off=(rand()-.5)*.3,dir=rand()<.5?-1:1;
   const p=spawn('walker',{r,u,off,dir,speed:(r.c<-85?.8:1.15)+rand()*.3,nextPause:6+rand()*30});p.x=r.axis==='x'?u:r.c+off;p.z=r.axis==='x'?r.c+off:u;p.yaw=r.axis==='x'?(dir>0?Math.PI/2:-Math.PI/2):(dir>0?0:Math.PI);play(p,'walk',0);
@@ -93,10 +95,15 @@ function crowd(scene,obstacles,models,clips){const routes=[];
  for(const [i,b] of BENCHES.entries()){if(i%3===1)continue;const p=spawn('sit',{state:'idle',idle:'sit'});p.yaw=b.yaw;p.x=b.x+Math.sin(b.yaw)*-.12+(i%2?.4:-.4)*Math.cos(b.yaw);p.z=b.z+Math.cos(b.yaw)*-.12;play(p,'sit',0);}
  let last=null;
  return (dt,player,speed)=>{const events=[];const pvx=last&&dt>0?(player.x-last.x)/dt:0,pvz=last&&dt>0?(player.z-last.z)/dt:0;last={x:player.x,z:player.z};
-  for(const p of people){const d=Math.hypot(p.x-player.x,p.z-player.z);p.d=d;
+  for(const p of people){p.flex.restore();
+   const dx=p.x-player.x,dz=p.z-player.z,d=Math.hypot(dx,dz);p.d=d;
    if(p.state==='walk'||p.state==='pause'||p.state==='idle'||p.state==='turn'){
-    const closing=Math.hypot(pvx,pvz);if(d<.8&&closing>1.4&&Math.abs(player.y||0)<1.2){let fx=pvx/closing,fz=pvz/closing;if(closing<3){fx=(p.x-player.x)/(d||1);fz=(p.z-player.z)/(d||1);}
-     p.resume=p.state==='idle'?'idle':'walk';p.resumeClip=p.cur;p.state='fall';p.t=0;p.tilt=.08;p.spin=Math.min(closing*.35,2.5);p.fx=fx;p.fz=fz;p.slide=Math.min(closing*.45,5);p.ob.x=1e4;
+    const closing=Math.hypot(pvx,pvz);
+    const travel=closing*dt;
+    const t=travel>0 ? Math.max(0,Math.min(dt,-(dx*pvx+dz*pvz)/(closing*closing))) : 0;
+    const swept=Math.hypot(dx+pvx*t,dz+pvz*t);
+    if(travel<4 && swept<.78&&closing>1.4&&Math.abs(player.y||0)<1.2){let fx=pvx/closing,fz=pvz/closing;if(closing<3){fx=(p.x-player.x)/(d||1);fz=(p.z-player.z)/(d||1);}
+     p.flex.kick(closing);p.resume=p.state==='idle'?'idle':'walk';p.resumeClip=p.cur;p.state='fall';p.t=0;p.tilt=.08;p.spin=Math.min(closing*.35,2.5);p.fx=fx;p.fz=fz;p.slide=Math.min(closing*.45,5);p.ob.x=1e4;
      // Knees buckle as they go down.
      if(p.acts.sit){const a=p.acts.sit;a.reset();a.play();a.timeScale=.6;if(p.cur)p.cur.crossFadeTo(a,.3,false);p.cur=a;}events.push({type:'knock',speed:closing});continue;}}
    if(p.state==='walk'){const near=d<2.2;
@@ -111,6 +118,10 @@ function crowd(scene,obstacles,models,clips){const routes=[];
    else if(p.state==='turn'){p.v*=Math.exp(-dt*6);const want=p.r.axis==='x'?(p.dir>0?Math.PI/2:-Math.PI/2):(p.dir>0?0:Math.PI),dy=Math.atan2(Math.sin(want-p.yaw),Math.cos(want-p.yaw));p.yaw+=dy*(1-Math.exp(-dt*3.5));if(p.cur)p.cur.timeScale=.6;if(Math.abs(dy)<.05){p.state='walk';}}
    else if(p.state==='pause'){p.v=0;p.t-=dt;if(p.t<0){p.state='walk';p.nextPause=15+rand()*35;play(p,'walk');p.cur.timeScale=0;}}
    if(p.state==='walk'||p.state==='pause'||p.state==='idle'||p.state==='turn'){
+    if(p.kind!=='sit'){
+     if(d<.76 && d>.0001 && player.y<1.6){p.x+=dx*(.76/d-1);p.z+=dz*(.76/d-1);}
+     if(d<48)projectBody(p,.27,0,0,obstacles);
+    }
     p.body.position.set(p.x,groundHeight(p.x,p.z),p.z);p.body.quaternion.setFromAxisAngle(Y,p.yaw);p.ob.x=p.x;p.ob.z=p.z;
     if(p.dog){// The dog trots at heel on the right, sniffs when its owner stops, and shies away from the chair.
      const rx=Math.cos(p.yaw),rz=-Math.sin(p.yaw),fx=Math.sin(p.yaw),fz=Math.cos(p.yaw);let tx=p.x-rx*.75+fx*.45,tz=p.z-rz*.75+fz*.45;const cd=Math.hypot(p.dg.x-player.x,p.dg.z-player.z);if(cd<2.2){tx=p.dg.x+(p.dg.x-player.x)/cd;tz=p.dg.z+(p.dg.z-player.z)/cd;}
@@ -126,12 +137,15 @@ function crowd(scene,obstacles,models,clips){const routes=[];
    // A toppling body: slow at first, accelerating like an inverted pendulum, a thump and a small
    // bounce at the ground, a short slide, then an eased stand-up blending back into the old clip.
    p.t+=dt;if(p.d<90)p.mixer.update(dt);
-   if(p.state==='fall'){p.spin+=8.6*Math.sin(p.tilt)*dt;p.tilt+=p.spin*dt;const flat=Math.PI/2*.94;if(p.tilt>=flat){p.tilt=flat;p.spin=-p.spin*.18;if(Math.abs(p.spin)<.4){p.spin=0;p.state='down';p.t=0;}}
+   if(p.state==='fall'){p.spin+=8.6*Math.sin(p.tilt)*dt;p.tilt+=p.spin*dt;const flat=Math.PI/2*.94;if(p.tilt>=flat){p.flex.kick(-p.spin*1.6);p.tilt=flat;p.spin=-p.spin*.18;if(Math.abs(p.spin)<.4){p.spin=0;p.state='down';p.t=0;}}
     p.slide*=Math.exp(-dt*(p.tilt>1.2?4:.8));p.x+=p.fx*p.slide*dt;p.z+=p.fz*p.slide*dt;}
    else if(p.state==='down'){p.slide*=Math.exp(-dt*4);p.x+=p.fx*p.slide*dt;p.z+=p.fz*p.slide*dt;if(p.t>2.8){p.state='rise';p.t=0;p.tilt0=p.tilt;}}
    else if(p.state==='rise'){const k=Math.min(1,p.t/1.4),e=k*k*(3-2*k);p.tilt=p.tilt0*(1-e);if(k>=1){p.state=p.resume||'walk';const back=p.resumeClip||p.acts.walk;if(back&&p.cur!==back){back.reset();back.play();if(p.cur)p.cur.crossFadeTo(back,.5,false);p.cur=back;}if(p.r)p.u=p.r.axis==='x'?p.x:p.z;p.ob.x=p.x;p.ob.z=p.z;p.v=0;}}
+   const reach=1.48*Math.sin(p.tilt);
+   if(projectBody(p,.29,p.fx*reach,p.fz*reach,obstacles))p.slide*=.3;
    axis.set(p.fz,0,-p.fx).normalize();q.setFromAxisAngle(axis,p.tilt);qy.setFromAxisAngle(Y,p.yaw);
-   p.body.quaternion.copy(q).multiply(qy);p.body.position.set(p.x,groundHeight(p.x,p.z)+.11*Math.sin(p.tilt),p.z);}
+   p.body.quaternion.copy(q).multiply(qy);p.body.position.set(p.x,groundHeight(p.x,p.z)+.19*Math.sin(p.tilt),p.z);
+   p.flex.step(dt,axis,p.tilt,p.t);}
   return events;};}
 
 export function createLife(scene,obstacles,trees,water,walkers=[],clips={}){const updPigeons=pigeons(scene),updLeaves=leaves(scene,trees),updPeople=walkers.length?crowd(scene,obstacles,walkers,clips):people(scene,obstacles);

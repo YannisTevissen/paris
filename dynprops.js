@@ -1,3 +1,4 @@
+import {chairContact,contactAt,projectBody} from "./contacts.js";
 import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
 import {groundHeight} from './street.js';
@@ -69,41 +70,147 @@ const KINDS={bike:{m:22,r:.55,w:.25,tall:true,tip:1},scooter:{m:13,r:.42,w:.2,ta
 
 export function buildDynamicProps(scene,obstacles){const T=makeTemplates(),props=[];
  const add=(kind,x,z,yaw=0,lying=false)=>{const k=KINDS[kind],obj=T[kind].clone(true);obj.traverse(o=>{o.userData.static=true;});scene.add(obj);
-  const p={kind,obj,x,z,yaw,vx:0,vz:0,wy:0,tilt:lying?Math.PI/2:0,tv:0,nx:Math.sin(yaw+1.57),nz:Math.cos(yaw+1.57),...k};props.push(p);place(p);return p;};
+  const p={kind,obj,x,z,yaw,vx:0,vz:0,wy:0,tilt:lying?Math.PI/2:0,tv:0,nx:Math.sin(yaw+1.57),nz:Math.cos(yaw+1.57),...k};props.push(p);return p;};
  // Vélib' bikes in their docks, e-scooters, café furniture, wheelie bins, roadworks cones.
- for(let i=0;i<10;i++){if(i%4===3)continue;add('bike',-11+i*1.1,58.5,0);}
+ for(let i=0;i<10;i++){if(i%4===3)continue;add('bike',-6+i*1.1,58.5,0);}
  for(const [x,z,y,l] of [[-14,54,.4,false],[6,52.5,2.2,true],[22,46,-.8,false],[-4,30,1.4,true],[58,-20,.3,false],[-58,35,2,true]])add('scooter',x,z,y,l);
  for(const [tx,tz] of [[-34,47],[-30,46.5],[-26,47.5],[-33,43],[-27.5,43.2]]){add('table',tx,tz);for(const a of [0,Math.PI])add('chair',tx+Math.sin(a)*.62,tz+Math.cos(a)*.62,a+Math.PI);}
  for(const s of [-1,1])for(let x=-110;x<=110;x+=22){if(s<0&&Math.abs(x)<30)continue;add((x/22)%2?'bin':'binG',x+(Math.random()-.5)*2,s*84.55,s>0?Math.PI:0);add("binG",x+.75+(Math.random()-.5)*.5,s*84.55,s>0?Math.PI:0);}
  for(let i=0;i<7;i++){const a=i/7*Math.PI*2;add('cone',-48+Math.cos(a)*1.6,26+Math.sin(a)*1.6,a);}
- const statics=obstacles.filter(o=>!o.soft&&!o.railId&&o.h>.3);
- function place(p){const ax=new THREE.Vector3(p.nz,0,-p.nx).normalize(),q=new THREE.Quaternion().setFromAxisAngle(ax,p.tilt),qy=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),p.yaw);
-  p.obj.quaternion.copy(q).multiply(qy);p.obj.position.set(p.x,groundHeight(p.x,p.z)+p.w*Math.sin(p.tilt),p.z);}
- return (dt,player)=>{const events=[];if(!dt)return events;
-  for(const p of props){
-   // The chair shoves whatever it runs into, along the contact normal.
-   const dx=p.x-player.x,dz=p.z-player.z,d=Math.hypot(dx,dz),reach=p.r+.45;
-   const clearance=player.y-groundHeight(p.x,p.z);
-   const height=p.tilt>1.2?p.w*2:p.kind==='cone'?.65:p.kind==='table'?.77:1.04;
-   if(d<reach&&clearance<height-.04){const nx=dx/(d||1),nz=dz/(d||1),vrel=(player.vx-p.vx)*nx+(player.vz-p.vz)*nz;
-    if(vrel>.3){const dv=vrel*1.24*CHAIR_MASS/(CHAIR_MASS+p.m);
+ // Keep live references to moving traffic. Sample the full length of long
+ // objects and rotate their contact geometry with the visible mesh.
+ const statics=obstacles.filter(o=>!o.soft && o.h>.16 && !(o.minY>1.3));
+ const axis=new THREE.Vector3(),yawQ=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),v=new THREE.Vector3();
+ const shapes={
+   bike:[[0,.32,-.54,.34],[0,.35,0,.32],[0,.32,.54,.34],[0,.88,-.54,.29],[0,.84,.17,.22]],
+   scooter:[[0,.14,-.33,.18],[0,.16,.03,.19],[0,.16,.36,.19],[0,.67,.4,.14],[0,1.08,.42,.23]],
+   cone:[[0,.15,0,.23],[0,.47,0,.14]],
+   table:[[0,.2,0,.23],[0,.69,0,.34]],
+   chair:[[0,.25,0,.29],[0,.75,-.19,.25]],
+   bin:[[0,.32,0,.43],[0,.84,0,.44]]
+ };
+ function pose(p){
+   axis.set(p.nz,0,-p.nx).normalize();
+   p.obj.quaternion.setFromAxisAngle(axis,p.tilt).multiply(yawQ.setFromAxisAngle(up,p.yaw));
+   const base=groundHeight(p.x,p.z)+p.w*Math.sin(p.tilt);
+   for(const c of p.parts) {
+     v.copy(c.local).applyQuaternion(p.obj.quaternion);
+     c.dx=v.x;c.dz=v.z;c.h=base+v.y+c.radius;
+   }
+   sync(p);
+ }
+ function sync(p){
+   p.obj.position.set(p.x,groundHeight(p.x,p.z)+p.w*Math.sin(p.tilt),p.z);
+   for(const c of p.parts){c.x=p.x+c.dx;c.z=p.z+c.dz;}
+ }
+ for(const p of props){
+   p.parts=(shapes[p.kind]||shapes.bin).map(([x,y,z,radius])=>({
+     local:new THREE.Vector3(x,y,z),radius,w:2*radius,d:2*radius,loose:true,label:p.kind
+   }));
+   obstacles.push(...p.parts);
+   pose(p);
+ }
+ function react(p,nx,nz,dv){
+   p.vx+=nx*dv;p.vz+=nz*dv;
+   if(dv>p.tip && p.tilt<.2) {
+     p.nx=nx;p.nz=nz;p.tv=Math.max(p.tv,Math.min(11,dv*1.3));
+   }
+ }
+ function advance(p,dt){
+   p.x+=p.vx*dt;p.z+=p.vz*dt;
+   const lying=p.tilt>1.2,f=lying?5.5:2.6;
+   p.vx*=Math.exp(-dt*f);p.vz*=Math.exp(-dt*f);
+   p.yaw+=p.wy*dt;p.wy*=Math.exp(-dt*(lying?5:3));
+   if(p.tv!==0||p.tilt>0&&p.tilt<Math.PI/2){
+     p.tv+=(p.tilt>.35?9*Math.sin(p.tilt):-12*p.tilt)*dt;
+     p.tv*=Math.exp(-dt*1.2);p.tilt+=p.tv*dt;
+     if(p.tilt>=Math.PI/2){p.tilt=Math.PI/2;p.tv=-p.tv*.22;if(Math.abs(p.tv)<.3)p.tv=0;}
+     if(p.tilt<=0){p.tilt=0;p.tv=0;}
+   }
+   pose(p);
+ }
+ function playerHit(player,p,events,fx,fz){
+   let best;
+   for (const c of p.parts){
+     if(player.y>=c.h-.02 || player.y+1.54<c.h-2*c.radius)continue;
+     const hit=chairContact(player,c,fx,fz);
+     if(hit && (!best||hit.depth>best.depth))best=hit;
+   }
+   if(!best)return;
+   const nx=-best.nx,nz=-best.nz;
+   const vrel=(player.vx-p.vx)*nx+(player.vz-p.vz)*nz;
+   if(vrel>0){
+     const dv=vrel*1.12*CHAIR_MASS/(CHAIR_MASS+p.m);
      p.wy+=THREE.MathUtils.clamp((player.vx*nz-player.vz*nx)*.42,-dv,dv);
-     p.vx+=nx*dv;p.vz+=nz*dv;
-     const recoil=dv*p.m/CHAIR_MASS;
-     player.vx-=nx*recoil;player.vz-=nz*recoil;
-     if(p.tall&&dv>p.tip&&p.tilt<.2){p.nx=nx;p.nz=nz;p.tv=Math.max(p.tv,dv*1.3);}events.push({type:'shove',mass:p.m,dv,nx,nz,vrel,kind:p.kind});}
-    p.x=player.x+nx*reach;p.z=player.z+nz*reach;}
-   const moving=Math.hypot(p.vx,p.vz)>.02||Math.abs(p.wy)>.02||Math.abs(p.tv)>.01||(p.tilt>.01&&p.tilt<Math.PI/2-.01);if(!moving)continue;
-   p.x+=p.vx*dt;p.z+=p.vz*dt;const lying=p.tilt>1.2,f=lying?5.5:2.6;p.vx*=Math.exp(-dt*f);p.vz*=Math.exp(-dt*f);p.yaw+=p.wy*dt;p.wy*=Math.exp(-dt*(lying?5:3));
-   // Tipping: gravity keeps a tip going once it starts; a nudge that is too small rocks back upright.
-   if(p.tv!==0||p.tilt>0&&p.tilt<Math.PI/2){p.tv+=(p.tilt>.35?9*Math.sin(p.tilt):-12*p.tilt)*dt;p.tv*=Math.exp(-dt*1.2);p.tilt+=p.tv*dt;
-    if(p.tilt>=Math.PI/2){p.tilt=Math.PI/2;p.tv=-p.tv*.22;if(Math.abs(p.tv)<.3)p.tv=0;}if(p.tilt<=0){p.tilt=0;p.tv=0;}}
-   // Bump into walls and street furniture.
-   for(const o of statics){if(Math.abs(p.x-o.x)>o.w/2+3||Math.abs(p.z-o.z)>o.d/2+3)continue;const cx=Math.max(o.x-o.w/2,Math.min(o.x+o.w/2,p.x)),cz=Math.max(o.z-o.d/2,Math.min(o.z+o.d/2,p.z)),ex=p.x-cx,ez=p.z-cz,e=Math.hypot(ex,ez);
-    if(e<p.r&&e>1e-5){const nx=ex/e,nz=ez/e;p.x=cx+nx*p.r;p.z=cz+nz*p.r;const vn=p.vx*nx+p.vz*nz;if(vn<0){p.vx-=1.4*vn*nx;p.vz-=1.4*vn*nz;}}}
-   // And into each other.
-   for(const o of props){if(o===p)continue;const ex=o.x-p.x,ez=o.z-p.z,e=Math.hypot(ex,ez),min=(o.r+p.r)*.8;if(e<min&&e>1e-5){const nx=ex/e,nz=ez/e,push=(min-e)/2;p.x-=nx*push;p.z-=nz*push;o.x+=nx*push;o.z+=nz*push;
-    const vn=(p.vx-o.vx)*nx+(p.vz-o.vz)*nz;if(vn>0){const j=vn*p.m/(p.m+o.m);o.vx+=nx*j;o.vz+=nz*j;p.vx-=nx*j*o.m/p.m;p.vz-=nz*j*o.m/p.m;}}}
-   place(p);}
-  for(const p of props)if(Math.hypot(p.vx,p.vz)>.02||p.tv)place(p);
-  return events;};}
+     react(p,nx,nz,dv);
+     player.vx-=nx*dv*p.m/CHAIR_MASS;player.vz-=nz*dv*p.m/CHAIR_MASS;
+     events.push({type:'shove',mass:p.m,dv,nx,nz,vrel,kind:p.kind});
+   }
+   p.x+=nx*best.depth;p.z+=nz*best.depth;
+   sync(p);
+ }
+ function separate(a,b){
+   let best;
+   for(const c of a.parts)for(const d of b.parts) {
+     if(c.h<d.h-d.radius*2||d.h<c.h-c.radius*2)continue;
+     const hit=contactAt(c.x,c.z,c.radius,d);
+     if(hit && (!best||hit.depth>best.depth))best=hit;
+   }
+   if(!best)return;
+   const {nx,nz,depth}=best,ka=b.m/(a.m+b.m),kb=1-ka;
+   a.x+=nx*depth*ka;a.z+=nz*depth*ka;b.x-=nx*depth*kb;b.z-=nz*depth*kb;
+   const dv=(b.vx-a.vx)*nx+(b.vz-a.vz)*nz;
+   if(dv>0){react(a,nx,nz,dv*ka);react(b,-nx,-nz,dv*kb);}
+   sync(a);sync(b);
+ }
+ function walls(p){
+   for(const c of p.parts){
+     // The collision point is the centre of each part, not the hinge.
+     c.vx=p.vx;c.vz=p.vz;
+     if(!projectBody(c,c.radius,0,0,statics))continue;
+     p.x=c.x-c.dx;p.z=c.z-c.dz;p.vx=c.vx;p.vz=c.vz;
+     sync(p);
+   }
+ }
+ // Resolve resting overlaps (including against the metro railing) once.
+ for(let i=0;i<5;i++)for(let j=0;j<props.length;j++){
+   const p=props[j];for(let k=j+1;k<props.length;k++) {
+     const q=props[k];if(Math.abs(p.x-q.x)<3&&Math.abs(p.z-q.z)<3)separate(p,q);
+   }
+   walls(p);
+ }
+ const cars=statics.filter(o=>o.label==='Car impact');
+ return (dt,player)=>{
+   const events=[];
+   if(!dt)return events;
+   const fx=Math.sin(player.yaw+player.spin),fz=Math.cos(player.yaw+player.spin);
+   for(const p of props){
+     p.near=Math.abs(p.x-player.x)<2.6&&Math.abs(p.z-player.z)<2.6;
+     p.active=p.near||Math.abs(p.vx)+Math.abs(p.vz)+Math.abs(p.wy)+Math.abs(p.tv)>.012||
+       (p.tilt>.01&&p.tilt<1.565)||cars.some(o=>o.vx&&Math.abs(p.z-o.z)<2.7&&Math.abs(p.x-o.x)<4.5);
+     if(p.active)advance(p,dt);
+   }
+   for(let pass=0;pass<3;pass++)for(let j=0;j<props.length;j++){
+     const p=props[j];if(!p.active)continue;
+     if(p.near)playerHit(player,p,events,fx,fz);
+     for(let k=0;k<props.length;k++){
+       const q=props[k];
+       if(k===j||(k<j&&q.active)||Math.abs(q.x-p.x)>3||Math.abs(q.z-p.z)>3)continue;
+       separate(p,q);
+     }
+     walls(p);
+   }
+   // If a wall pinned an object, the final correction belongs to the chair.
+   // Otherwise a sustained throttle can push the rider right through it.
+   for(const p of props)if(p.near)for(const c of p.parts){
+     if(player.y>=c.h-.02 || player.y+1.54<c.h-2*c.radius)continue;
+     const hit=chairContact(player,c,fx,fz);
+     if(!hit || hit.depth<.002)continue;
+     const {nx,nz,depth}=hit;
+     player.x+=nx*depth;player.z+=nz*depth;
+     const into=(player.vx-p.vx)*nx+(player.vz-p.vz)*nz;
+     if(into<0){player.vx-=nx*into;player.vz-=nz*into;}
+   }
+   return events;
+ };
+}

@@ -7,9 +7,9 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Distances are metres. Offset is positive to the rider's right. Keep the
 // wide lens useful for planning tricks and give the close lens a clear lane.
 const views = [
-  { distance: 4.65, height: 1.87, side: 0, fov: 54, reach: 10, iris: 1.95 },
-  { distance: 9.5, height: 6.05, side: 0, fov: 56, reach: 20, iris: 1.22 },
-  { distance: 3.39, height: 1.48, side: 0.61, fov: 53, reach: 7, iris: 2.85 },
+  { distance: 6.55, height: 1.82, side: 0, lift: 0.64, fov: 40, reach: 11, iris: 1.08 },
+  { distance: 11.7, height: 6.65, side: 0, lift: 0, fov: 46, reach: 22, iris: 0.76 },
+  { distance: 5.3, height: 1.48, side: 0.55, lift: 0, fov: 37, reach: 8, iris: 1.22 },
 ];
 
 export class RideCamera {
@@ -46,15 +46,15 @@ export class RideCamera {
       this.intro.set(
         portrait ? -0.45 : -1.39 * Math.min(1, camera.aspect / 1.53),
         portrait ? 1.22 : 1.27,
-        portrait ? 4.26 : 3.42
+        portrait ? 5.65 : 4.38
       );
-      this.introAim.set(portrait ? -0.2 : -0.49, portrait ? 1.73 : -0.08, -10);
+      this.introAim.set(portrait ? -0.2 : -0.49, portrait ? 1.63 : 0.18, -10);
       camera.position.copy(pos).add(this.intro);
       camera.lookAt(target.copy(camera.position).add(this.introAim));
-      camera.fov = portrait ? 62 : 54;
+      camera.fov = portrait ? 48 : 45;
       camera.updateProjectionMatrix();
       this.transition = 0;
-      this.lens.set(this.intro.z, 7.5, 1.95);
+      this.lens.set(this.intro.z, 7.5, 1.14);
       return;
     }
 
@@ -69,15 +69,15 @@ export class RideCamera {
     this.pace += (speed - this.pace) * response(4.5, dt);
     const pace = smoothstep(this.pace, 0, 25);
     const bend = clamp(vehicle.yawRate, -1.8, 1.8) * smoothstep(longitudinal, 1, 9);
-    this.turn += (bend * 0.061 - this.turn) * response(6.5, dt);
-    this.bank += (bend * 0.009 * pace - this.bank) * response(5, dt);
+    this.turn += (bend * 0.039 - this.turn) * response(6.5, dt);
+    this.bank += (bend * 0.004 * pace - this.bank) * response(5, dt);
     this.pitch += (clamp(vehicle.vy * 0.042, -0.31, 0.32) - this.pitch) * response(4.2, dt);
     this.elevation = pos.y + clamp((this.elevation - pos.y) * Math.exp(-dt * 11), -0.38, 0.38);
 
     // Dampen the length and height of a rigid boom instead of lagging the
     // whole eye in world space. This keeps the rider's size stable at speed.
     const change = response(5, dt);
-    for (const key of ["distance", "height", "side", "fov", "reach", "iris"]) {
+    for (const key of ["distance", "height", "side", "lift", "fov", "reach", "iris"]) {
       this[key] += (view[key] - this[key]) * change;
     }
     const distance = this.distance + pace * 0.57 + boost * 0.18;
@@ -91,7 +91,9 @@ export class RideCamera {
       .copy(pos)
       .addScaledVector(forward, ahead)
       .addScaledVector(right, offset * 0.65 - ahead * this.turn);
-    target.y = this.elevation + 1.32 + this.pitch;
+    target.y = this.elevation + 1.38 + this.pitch;
+    // Keep the entire skyline in the chase shot at low speeds.
+    target.y += this.lift * (1 - pace);
 
     // Ease from the menu into the chase shot, including its initial pitch.
     this.transition = Math.min(1, this.transition + dt / 0.74);
@@ -107,16 +109,18 @@ export class RideCamera {
     const limit = this.avoidWalls(focus, eye);
     this.boom = Math.min(limit, lerp(this.boom, limit, response(6, dt)));
     camera.position.copy(focus).lerp(eye, this.boom);
+    // Keep the lens pointing toward the horizon when a wall shortens the boom.
+    target.y = lerp(focus.y, target.y, this.boom);
     camera.lookAt(target);
     camera.rotateZ(this.bank);
-    camera.fov = lerp(this.fov + pace * 6.3 + boost * 3.5, portrait ? 62 : 54, opening);
+    camera.fov = lerp(this.fov + pace * 1.75 + boost * 0.85, portrait ? 48 : 45, opening);
     camera.updateProjectionMatrix();
     // The CoC follows the actual subject depth, including camera collisions.
     const subject = focus.sub(camera.position).dot(camera.getWorldDirection(forward));
     this.lens.set(
       Math.max(0.25, subject),
       lerp(this.reach + this.pace * 0.46, 7.5, opening),
-      lerp(this.iris, 1.95, opening)
+      lerp(this.iris, 1.14, opening)
     );
   }
 }

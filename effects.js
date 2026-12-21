@@ -8,8 +8,8 @@ export function contactShadow(scene) {
   const ctx = image.getContext("2d");
   for (const [x, y, w, h, opacity] of [
     [64, 64, 63, 61, 0.58],
-    [40, 64, 11, 21, 0.78],
-    [88, 64, 11, 21, 0.78],
+    [33, 64, 11, 21, 0.78],
+    [95, 64, 11, 21, 0.78],
   ]) {
     ctx.save();
     ctx.translate(x, y);
@@ -109,8 +109,8 @@ export function tyreMarks(scene) {
     const next = { x: s.x, z: s.z };
     for (const sign of [-1, 1]) {
       if (s.tiltRoll * sign > 0.07) continue;
-      const a = point(sign * 0.238),
-        b = point(sign * 0.312);
+      const a = point(sign * 0.318),
+        b = point(sign * 0.392);
       next[sign] = [a, b];
       if (!prev?.[sign] || dist > 1.8) continue;
       const [c, d] = prev[sign];

@@ -54,6 +54,9 @@ export function streetLights(scene, lamps) {
     { x: -35, z: 4, y: 1.75, r: 7, color: 0x79d9ff, power: 0.3 }
   );
   for (const x of [-18, -11, 28, 33]) sources.push({ x, y: 2.9, z: 82, r: 8, power: 0.6 });
+  for(const side of [-1,1]) for(const z of [-28,27]) {
+    sources.push({x:side*120,y:3.26,z,r:7,power:.88,color:z<0?0xe4f6ff:0xffc383});
+  }
   bakeLights(sources);
   const slots = Array.from({ length: 6 }, () => {
     const light = new THREE.PointLight(0xffbf79, 0, 19, 2);

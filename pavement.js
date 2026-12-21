@@ -9,7 +9,7 @@ const pixels = new Uint8Array(N * N * 2);
 const map = new THREE.DataTexture(pixels, N, N, THREE.RGFormat);
 map.minFilter = map.magFilter = THREE.LinearFilter;
 map.needsUpdate = true;
-export const pavement = { streetMap: { value: map }, nightLight: { value: 0 }, waterClock: { value: 0 } };
+export const pavement = { weatherFilm: { value: new THREE.Vector3(1,0,0) }, streetMap: { value: map }, nightLight: { value: 0 }, waterClock: { value: 0 } };
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp = (t) => Math.max(0, Math.min(1, t));
@@ -64,7 +64,8 @@ export function wetness(x, z) {
     b = k + 2 * N;
   const w =
     mix(mix(pixels[k], pixels[k + 2], clamp(u - i)), mix(pixels[b], pixels[b + 2], clamp(u - i)), clamp(v - j)) / 255;
-  return ease(clamp((w - 0.555) / 0.115));
+  const {x: fill, y: film} = pavement.weatherFilm.value;
+  return mix(film, fill, ease(clamp((w - 0.555) / 0.115)));
 }
 // Read every physics tick. No puddles on raised ramps or loose gravel.
 export function surfaceAt(x, z, basin, ground, feature) {
@@ -76,7 +77,7 @@ export function surfaceAt(x, z, basin, ground, feature) {
   const cobble = (az > 64.5 && az < 65.1) || (az > 78.9 && az < 79.5);
   const wet = wetness(x, z);
   return {
-    grip: (cobble ? 0.88 : 1) * (1 - 0.24 * wet),
+    grip: (cobble ? 0.88 : 1) * (1 - 0.24 * wet - 0.31 * pavement.weatherFilm.value.z),
     rolling: (cobble ? 0.15 : 0) + 0.16 * wet,
     wet,
     rough: cobble ? 1 : 0.12,

@@ -1,4 +1,6 @@
 import * as THREE from './vendor/three.module.js';
+import {halfTrack} from './contacts.js';
+import {garment} from './articulation.js';
 import {RoundedBoxGeometry} from './vendor/render-addons.js';
 import {surface,worldUV} from './materials.js';
 import {mergeGeometries} from './vendor/jsm/utils/BufferGeometryUtils.js';
@@ -44,10 +46,27 @@ function caster(M,parent,x,z,r,trail){const pivot=new THREE.Group();pivot.positi
 
 // Blender-modelled chair (assets/models/power_chair): static chassis plus wheel, castor and fork
 // templates that are cloned into the same spinning/swivelling groups the procedural chair used.
-// Real Permobil F5 Corpus scale: 650 mm wide, 14-inch drive wheels, seat about 0.5 m up.
-export const CHAIR={driveX:.275,driveR:.175,casterX:.2,casterR:.09,front:.38,rear:-.36,seat:[0,.6,-.04],edge:{side:.32,front:.38,rear:-.4,air:.5},radius:.5};
+// Wider freestyle chassis. Keep tyre diameter, rider and joystick at 1:1 scale.
+export const CHAIR={driveX:.355,driveR:.175,casterX:.255,casterR:.09,front:.38,rear:-.36,seat:[0,.6,-.04],edge:{side:halfTrack,front:.38,rear:-.4,air:.5},radius:.5};
 function modelledChair(gltf,rig){const root=gltf.scene;const take=n=>{const o=root.getObjectByName(n);o.removeFromParent();o.position.set(0,0,0);return o;};
- const drive=take('drive_wheel'),rear=take('castor_rear'),front=take('castor_front'),forkT=take('castor_fork');rig.add(root);
+ const drive=take('drive_wheel'),rear=take('castor_rear'),front=take('castor_front'),forkT=take('castor_fork');// Only widen the base, upholstered panels and track. Keep hands on the controls.
+ for (const part of root.children) {
+   if (/^(headrest|joy|Sphere|arm|guard|footplate|grip|leg|calf)/.test(part.name)) continue;
+   part.position.x*=1.285;
+   part.scale.x*=1.285;
+ }
+ // Head centre at (0,1.37,-.01) in the seated pose, occiput z=-.123.
+ const pad=root.getObjectByName('headrest'),post=root.getObjectByName('headrest_post');
+ if(pad&&post){
+   root.add(pad,post);
+   pad.position.set(0,1.36,-.183);
+   pad.scale.y=1.18;
+   const a=new THREE.Vector3(0,1.014,-.315),b=new THREE.Vector3(0,1.36,-.21);
+   post.position.lerpVectors(a,b,.5);
+   post.scale.y=a.distanceTo(b)/.16;
+   post.quaternion.setFromUnitVectors(up,b.sub(a).normalize());
+ }
+ rig.add(root);
  const shade=o=>o.traverse(m=>{if(m.isMesh){m.castShadow=m.receiveShadow=true;}});shade(root);
  const wheels=[],casters=[];for(const s of [-1,1]){const w=drive.clone();w.position.set(s*CHAIR.driveX,CHAIR.driveR,0);if(s<0)w.scale.x=-1;w.userData.r=CHAIR.driveR;shade(w);rig.add(w);wheels.push(w);
   for(const [z,r,trail,tmpl] of [[CHAIR.rear,CHAIR.casterR,.04,rear],[CHAIR.front,CHAIR.casterR,.04,front]]){const pivot=new THREE.Group();pivot.position.set(s*CHAIR.casterX,r+.11,z);rig.add(pivot);const fork=new THREE.Group();pivot.add(fork);const f=forkT.clone();shade(f);fork.add(f);
@@ -117,11 +136,11 @@ export function buildAvatar(scene,chairModel=null,riderModel=null){const T=textu
  for(const s of [-1,1]){const sh=[s*.2,.42,-.05],el=[s*.27,.14,0],wr=[s*.3,s>0?.15:.075,.29];limb(sh,el,[[0,.062],[.5,.056],[1,.05]],hoodie,spine);limb(el,wr,[[0,.05],[.6,.045],[.9,.042],[1,.036]],hoodie,spine);limb([s*.3,wr[1],.28],[s*.3,wr[1]+.008,.31],[[0,.032],[1,.03]],skin,spine);
   const hand=new THREE.Group();hand.position.set(s*.305,s>0?.165:.075,.35);spine.add(hand);rbox(.075,.028,.085,.012,skin,hand,0,0,0);for(let f=0;f<4;f++){const fx=-.026+f*.017;limb([fx,0,.04],[fx,-.022,.075],[[0,.009],[1,.008]],skin,hand);}limb([-s*.038,0,0],[-s*.045,-.01,.04],[[0,.011],[1,.009]],skin,hand);}
  // Nitro thrusters stay hidden until boost.
- const jets=[],jx=chairModel?.12:.24,jy=chairModel?.26:.44,jz=chairModel?-.55:-.7;for(const x of [-jx,jx]){if(!chairModel)mesh(new THREE.CylinderGeometry(.07,.08,.18,16),M.alu,rig,x,jy,jz,Math.PI/2);const jet=new THREE.Mesh(new THREE.ConeGeometry(.12,1.1,16,1,true),new THREE.MeshBasicMaterial({color:'#5cc8ff',transparent:true,opacity:.75,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));jet.add(new THREE.Mesh(new THREE.ConeGeometry(.055,.6,12),new THREE.MeshBasicMaterial({color:'#f2fbff',transparent:true,opacity:.95,depthWrite:false,blending:THREE.AdditiveBlending})));jet.children[0].position.y=.25;jet.rotation.x=-Math.PI/2;if(chairModel)jet.scale.setScalar(.6);jet.position.set(x,jy,chairModel?-.92:-1.35);jet.visible=false;rig.add(jet);jets.push(jet);}
+ const jets=[],jx=chairModel?.154:.24,jy=chairModel?.26:.44,jz=chairModel?-.55:-.7;for(const x of [-jx,jx]){if(!chairModel)mesh(new THREE.CylinderGeometry(.07,.08,.18,16),M.alu,rig,x,jy,jz,Math.PI/2);const jet=new THREE.Mesh(new THREE.ConeGeometry(.12,1.1,16,1,true),new THREE.MeshBasicMaterial({color:'#5cc8ff',transparent:true,opacity:.75,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}));jet.add(new THREE.Mesh(new THREE.ConeGeometry(.055,.6,12),new THREE.MeshBasicMaterial({color:'#f2fbff',transparent:true,opacity:.95,depthWrite:false,blending:THREE.AdditiveBlending})));jet.children[0].position.y=.25;jet.rotation.x=-Math.PI/2;if(chairModel)jet.scale.setScalar(.6);jet.position.set(x,jy,chairModel?-.92:-1.35);jet.visible=false;rig.add(jet);jets.push(jet);}
  const groups=[];rig.traverse(o=>{if(o.isGroup||o===rig)groups.push(o);});for(const g of groups)mergeChildren(g);
  // Scanned Rocketbox rider (seated rest pose): replaces the capsule figure; the procedural joints
  // stay as invisible proxies whose rotations are transferred onto the real spine, neck and head bones.
- let applyJoints=()=>{};if(riderModel){root.visible=false;const body=riderModel.scene;rider.add(body);body.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false;}});
+ let applyJoints=()=>{},drape=()=>{};if(riderModel){root.visible=false;const body=riderModel.scene;rider.add(body);drape=garment(body);body.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false;}});
   const bone=k=>{let b=null;body.traverse(o=>{if(!b&&o.isBone&&o.name.replace(/_/g,' ').endsWith(k))b=o;});return b;};
   rig.updateMatrixWorld(true);const pelvis=bone('Pelvis');if(pelvis){const at=rig.worldToLocal(pelvis.getWorldPosition(new THREE.Vector3()));body.position.add(new THREE.Vector3(...CHAIR.seat).sub(at));}
   const links=[[bone('Spine1'),spine],[bone('Neck'),neck],[bone('Head'),head]].filter(([b])=>b).map(([b,proxy])=>({b,proxy,rest:b.quaternion.clone()}));
@@ -129,4 +148,4 @@ export function buildAvatar(scene,chairModel=null,riderModel=null){const T=textu
   applyJoints=()=>{rig.getWorldQuaternion(qr);for(const l of links){l.b.quaternion.copy(l.rest);l.b.parent.getWorldQuaternion(qp);qd.setFromEuler(e.set(l.proxy.rotation.x,l.proxy.rotation.y,l.proxy.rotation.z));
    // Rider-space delta -> world -> bone-parent space, applied on top of the rest pose.
    qd.premultiply(qr).multiply(qr.clone().invert());qd.premultiply(qp.clone().invert()).multiply(qp);l.b.quaternion.premultiply(qd);l.b.updateMatrixWorld(true);}};}
- return {player,rig,wheels,casters,jets,rider,joints:{root,spine,neck,head},applyJoints,riderMaterials:{skin,cloth:hoodie,pants,beanie,lens}};}
+ return {player,rig,wheels,casters,jets,rider,skinModel:riderModel?.scene,joints:{root,spine,neck,head},applyJoints,drape,riderMaterials:{skin,cloth:hoodie,pants,beanie,lens}};}

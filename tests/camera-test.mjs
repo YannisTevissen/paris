@@ -29,8 +29,8 @@ test("all views hold the rider inside the frame and focus past the front wheels"
       for (let i = 0; i < 160; i++) {
         frame(mode);
         for (const [x, y, z] of [
-          [-0.33, 0, 0.42],
-          [0.33, 0, 0.42],
+          [-0.405, 0, 0.54],
+          [0.405, 0, 0.54],
           [0, 1.7, -0.04],
         ]) {
           const point = new THREE.Vector3(x, y, z).add(pose);

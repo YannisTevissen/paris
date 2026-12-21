@@ -27,7 +27,7 @@ function materials(){
  const slate=surface('slate',[1,1],{macro:.08});slate.color.set('#c7ccd2');
  const z=zincMaps();const zinc=new THREE.MeshStandardMaterial({map:z.map,bumpMap:z.bumpMap,bumpScale:2,color:'#c3cace',roughness:.4,metalness:.6});
  const iron=new THREE.MeshStandardMaterial({color:'#1c1e1d',roughness:.42,metalness:.55});
- const railing=new THREE.MeshStandardMaterial({color:'#1a1c1b',roughness:.45,metalness:.5,alphaMap:railingTexture(),alphaTest:.5,side:THREE.DoubleSide});
+ const railing=new THREE.MeshStandardMaterial({color:'#1a1c1b',roughness:.45,metalness:.5,alphaMap:railingTexture(),transparent:true,depthWrite:false,forceSinglePass:true,side:THREE.DoubleSide});
  const frame=new THREE.MeshStandardMaterial({color:'#ece7dc',roughness:.48});
  const paints=['#1d3a2b','#41191f','#16263b','#1e1e1e','#4b3a1f','#2d4d4a'].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.33,metalness:.05}));
  const doors=['#1b3127','#1d2b40','#3a281b','#252525','#3d1c1c'].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.4}));
@@ -45,7 +45,7 @@ function materials(){
  const paint=new THREE.MeshStandardMaterial({map:decalTexture('paint'),transparent:true,depthWrite:false,roughness:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
  const decal=k=>new THREE.MeshStandardMaterial({map:decalTexture(k),transparent:true,depthWrite:false,roughness:k==='stain'?.4:.7,metalness:k==='manhole'||k==='drain'?.5:0,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
  const stains=decal('stain'),manhole=decal('manhole'),drain=decal('drain');
- [paint,stains,manhole,drain,railing].forEach(m=>{m.userData.castShadow=m===railing;});
+ [paint,stains,manhole,drain,railing].forEach(m=>{m.userData.castShadow=false;});
  // Ground-level surfaces stay out of the mirrored render.
  [esplanade,asphalt,sidewalk,cobble,granite,gravel,paint,stains,manhole,drain].forEach(m=>m.userData.ground=true);
  return {plaque,stone,trim,plaster,chimney,slate,zinc,iron,railing,frame,paints,doors,brass,enamel,signs,awning,terracotta,esplanade,asphalt,sidewalk,cobble,granite,gravel,paint,stains,manhole,drain,glass:glassMaterial()};
@@ -153,8 +153,20 @@ function streetWalls(B,M,obstacles){
  row(-127,-28,-92.5,0,(i,n)=>({drop:28,sides:i===n-1?{right:true}:{},rear:i>=n-2}));
  row(28,127,-92.5,0,(i)=>({drop:28,sides:i===0?{left:true}:{},rear:i<=1}));
  row(-127,127,92.5,Math.PI);
- const col=(xc,ry)=>{let z=-64.2;const list=[];while(64.2-z>9){let W=15+rand()*6;if(64.2-z-W<12)W=64.2-z;list.push([z+W/2,W]);z+=W;}list.forEach(([zc,W],i)=>{const first=i===0,last=i===list.length-1;const towardsNeg=ry>0;building(B,M,obstacles,{x:xc,z:zc,ry,W,D:19,sides:{left:towardsNeg?last:first,right:towardsNeg?first:last}});});};
- col(-93.5,Math.PI/2);col(93.5,-Math.PI/2);
+ // Open both long facades. Vary setbacks, heights and exposed party walls.
+ for(const s of [-1,1]){
+  const ry=-s*Math.PI/2;
+  for(const [a,b,depth,levels] of [[-64.2,-35,17,4],[-21,20,19,6],[34,64.2,16,5]]) {
+   const mid=(a+b)*.5+s*1.25;
+   for(const [lo,hi,first] of [[a,mid,true],[mid,b,false]]) {
+    const left=s>0?first:!first;
+    building(B,M,obstacles,{x:s*(84+depth*.5),z:(lo+hi)*.5,ry,W:hi-lo,D:depth,
+      floors:first?levels:levels-1,sides:{left,right:!left},rear:true});
+   }
+  }
+  // The new alleys look out onto a second row behind the low pavilions.
+  for(let i=0;i<6;i++)building(B,M,obstacles,{x:s*134,z:-47.5+19*i,ry,W:19,D:14,floors:3+(i+(s>0?0:1))%4});
+ }
  for(const s of [-1,1])for(const zs of [-1,1])building(B,M,obstacles,{x:s*136.5,z:zs*75,ry:-s*Math.PI/2,W:36,D:19,floors:5});
 }
 
@@ -231,7 +243,7 @@ function towerMatte(scene,cx,cy,cz,haze){const loader=new THREE.TextureLoader();
   `);
  };
  TOWER.face=camera=>{const a=Math.atan2(camera.position.x-cx,camera.position.z-cz);day.rotation.y=night.rotation.y=a;};
- TOWER.light=(level,low,dark)=>{day.material.color.setRGB(level,level*(1-.1*low),level*(1-.22*low));night.material.color.setScalar(dark*1.15);night.visible=dark>.01;};}
+ TOWER.light=(level,low,dark,visibility=1)=>{day.material.opacity=night.material.opacity=visibility;day.material.color.setRGB(level,level*(1-.1*low),level*(1-.22*low));night.material.color.setScalar(dark*1.15);night.visible=dark>.01;};}
 function tower(scene,cx,cy,cz,haze){
  const model=new URLSearchParams(location.search).get('tower')==='3d';if(!model)towerMatte(scene,cx,cy,cz,haze);const holder=model?scene:new THREE.Group();
  const half=y=>y<57?62-31*Math.pow(y/57,.8):y<116?31-11*((y-57)/59):y<276?20-15.5*Math.pow((y-116)/160,.75):4.5;

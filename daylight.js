@@ -87,12 +87,14 @@ export class Daylight {
       m.fragmentShader = m.fragmentShader
         .replace(
           "gl_FragColor = vec4( retColor, 1.0 );",
-          "vec3 duskSky=mix(vec3(.068,.091,.156),vec3(.006,.014,.047),smoothstep(0.,.42,direction.y)); gl_FragColor=vec4(mix(retColor*skyScale,duskSky,nightSky),1.);"
+          "vec3 duskSky=mix(vec3(.068,.091,.156),vec3(.006,.014,.047),smoothstep(0.,.42,direction.y)); gl_FragColor=vec4(mix(mix(retColor*skyScale,duskSky,nightSky),hazeColor,veil),1.);"
         )
-        .replace("void main() {", "uniform float skyScale,nightSky;\nvoid main() {");
+        .replace("void main() {", "uniform float skyScale,nightSky,veil; uniform vec3 hazeColor;\nvoid main() {");
     }
     const u = this.sky.material.uniforms;
     u.skyScale = { value: 0.55 };
+    u.veil = {value:0};
+    u.hazeColor = {value:fog.color};
     u.nightSky = { value: 0 };
     u.turbidity.value = 3.1;
     u.rayleigh.value = 1.7;
@@ -170,6 +172,10 @@ export class Daylight {
     return this.formatter.format(this.date());
   }
   update(now, force = false) {
+    const {cloud, fog: mist, rain, snow, clock} = this.weather || {cloud:.36,fog:0,rain:0,snow:0,clock:now};
+    const overcast = smooth(.22, 1, cloud);
+    const visibility = (1-mist*.97)*(1-.32*rain-.42*snow);
+    const direct = (1-.87*overcast)*(1-.65*mist);
     const { alt, az } = sunPosition(this.date());
     sunVector(alt, az, this.dir);
     const deg = alt / RAD;
@@ -201,13 +207,14 @@ export class Daylight {
     }
     // The tower's golden floodlighting after dark, and its sparkle for five minutes on the hour.
     if (TOWER.sparkle) {
-      TOWER.light(0.055 + 0.945 * day, low, night);
+      TOWER.light(0.055 + 0.945 * day, low*(1-overcast), night, visibility);
       const m = this.date().getMinutes(),
-        on = night > 0.5 && m < 5;
+        on = night > 0.5 && m < 5 && visibility > .55;
       TOWER.sparkle.visible = on;
       if (on) TOWER.sparkle.material.opacity = 0.55 + 0.45 * Math.sin(now * 23.7);
     }
-    this.hemi.intensity = 0.38 + 0.1 * night;
+    this.sun.intensity *= direct;
+    this.hemi.intensity = 0.38 + 0.1 * night + overcast*(.15+.69*day);
     this.hemi.color.setRGB(0.33 + 0.51 * day, 0.51 + 0.42 * day, 1);
     this.hemi.groundColor.setRGB(0.19 + 0.28 * day, 0.15 + 0.21 * day, 0.18 + 0.12 * day);
     this.scene.environmentIntensity = 0.24 + 0.36 * day;
@@ -219,24 +226,30 @@ export class Daylight {
       0.09 + 0.49 * day,
       0.155 + 0.52 * day - 0.21 * low * day
     );
-    this.fog.density = 0.00105 + 0.0005 * low + 0.00045 * night;
+    this.fog.color.lerp(this.hemi.color,overcast*(.045+.125*day));
+    this.fog.density = 0.00105 + 0.0005 * low + 0.00045 * night + .0013*cloud + .015*mist + .001*rain;
     this.visuals.bloom.strength = 0.16 + 0.18 * night;
     this.visuals.bloom.threshold = 1.24 - 0.43 * night;
     const cu = this.clouds.material.uniforms;
-    cu.uTime.value = now;
+    cu.uTime.value = clock;
     cu.uSun.value.copy(this.dir);
     cu.uLit.value.setRGB(1, 0.94 - 0.33 * low, 0.9 - 0.48 * low).multiplyScalar(0.1 + 1.1 * day);
     cu.uShade.value.setRGB(0.34, 0.44, 0.61).multiplyScalar(0.09 + 0.79 * day);
-    cu.uCover.value = 0.495 + 0.045 * night;
+    cu.uCover.value = .715 - cloud*.56;
+    cu.uLit.value.lerp(cu.uShade.value, overcast*.56);
+    this.sky.material.uniforms.turbidity.value = 2.75+cloud*4;
+    this.sky.material.uniforms.veil.value = Math.max(.86*overcast,mist);
+    if(this.matte) this.matte.ring.material.opacity = visibility*visibility;
     if (this.matte) this.matte.setLight(0.035 + 0.965 * day, low);
     this.visuals.sunDirection.copy(this.dir);
-    this.visuals.raysScale = 0.52 * smooth(0, 5, deg) * (1 - smooth(10, 25, deg));
+    this.visuals.raysScale = 0.52 * direct * smooth(0, 5, deg) * (1 - smooth(10, 25, deg));
     this.sky.material.uniforms.skyScale.value = 0.5 + 0.15 * low;
     for (const m of this.bulbs) m.emissiveIntensity = 0.05 + 10 * night;
     for (const m of this.lanterns) m.emissiveIntensity = 1.7 * night;
     sunLevel.value = smooth(-2, 10, deg);
     // Regenerate image-based lighting when the sun has moved enough.
-    if (force || Math.abs(deg - this.lastAlt) > 0.6 || now - this.lastEnv > 120) {
+    if (force || (Math.abs(cloud-this.lastCloud)>.3 && now-this.lastEnv>2) || Math.abs(deg - this.lastAlt) > 0.6 || now - this.lastEnv > 120) {
+      this.lastCloud = cloud;
       this.lastAlt = deg;
       this.lastEnv = now;
       if (this.env) this.env.dispose();

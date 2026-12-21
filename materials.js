@@ -37,7 +37,7 @@ float ntNoise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix
 float ntFbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*ntNoise(p);p=p*2.03+17.1;a*=.5;}return s;}
 vec2 ntOffA=vec2(0),ntOffB=vec2(0),ntDx=vec2(0),ntDy=vec2(0),ntDistort=vec2(0);float ntW=0.;float ntWet=0.;float ntPool=0.;
 #ifdef NT_REFLECT
-uniform sampler2D streetMap;uniform float nightLight,waterClock;
+uniform vec3 weatherFilm; uniform sampler2D streetMap;uniform float nightLight,waterClock;
 #endif
 float ntJoint=0.;float ntCell=.5;
 vec4 ntSample(sampler2D s,vec2 uv){
@@ -65,7 +65,7 @@ void ntSetup(vec2 uv){
  #ifdef NT_REFLECT
  vec2 field=texture2D(streetMap,vNtWorld.xz/256.+.5).rg;
  float pits=(ntNoise(vNtWorld.xz*4.8)-.5)*.045;
- ntWet=smoothstep(.555,.67,field.r+pits)*smoothstep(.65,.97,vNtNormal.y);
+ ntWet=mix(weatherFilm.y,weatherFilm.x,smoothstep(.555,.67,field.r+pits))*smoothstep(.65,.97,vNtNormal.y);
  ntPool=field.g*nightLight;
  #else
  ntWet=smoothstep(.62,.75,ntFbm(vNtWorld.xz*.12))*step(.6,vNtNormal.y);
@@ -113,6 +113,9 @@ export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)}
  #endif
  #ifdef NT_WET
  diffuseColor.rgb*=mix(1.,.62,ntWet);
+ #ifdef NT_REFLECT
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.69,.75,.81),weatherFilm.z*smoothstep(.72,.98,vNtNormal.y)*(.24+.54*ntNoise(vNtWorld.xz*.78)));
+ #endif
  #endif
  }`).replace('#include <roughnessmap_fragment>',`float roughnessFactor=roughness;
 #ifdef USE_ROUGHNESSMAP

@@ -48,7 +48,9 @@ export const lensShader = {
       vec2 px = 1. / size;
       float distant = smoothstep(0.,1.,1.-lens.y/z);
       float nearField = smoothstep(0.,1.4,lens.x*.48/z-1.);
-      float radius = max(distant,nearField) * min(4.,lens.z * size.y/720.);
+      // Leave the entire sight line in focus, including distant windows.
+      float edge = smoothstep(.205,.49,abs(vUv.x-.5));
+      float radius = edge * max(distant,nearField) * min(2.,lens.z * size.y/720.);
       vec3 color = center;
       if (radius > .12) {
         vec3 sum = center * center;

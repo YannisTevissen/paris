@@ -33,7 +33,7 @@ export function buildSquareProps(scene,obstacles){
   B.add(new THREE.SphereGeometry(.235,12,6),M.red,C.x+Math.sin(a+.131)*5.5,cy+3.47,C.z+Math.cos(a+.131)*5.5,0,a+.131,0,2.25,1,.38);
  }
  const bulbs=new THREE.SphereGeometry(.06,8,6);for(let k=0;k<48;k++){const a=k/48*Math.PI*2;B.add(bulbs,M.bulb,C.x+Math.sin(a)*(C.r+.62),cy+3.42,C.z+Math.cos(a)*(C.r+.62));}
- obstacles.push({x:C.x,z:C.z,w:10.6,d:10.6,h:3.5,label:'Carousel'});
+ obstacles.push({x:C.x,z:C.z,w:10.6,d:10.6,radius:5.3,h:3.5,label:'Carousel'});
  const spin=new THREE.Group();spin.position.set(C.x,cy+.36,C.z);scene.add(spin);const SB=new Builder();const horses=[];
  SB.cyl(C.r,C.r,.12,M.wood,0,.06,0,48);
  const horse=(a,rad,hgt)=>{const g=new THREE.Group();const bodyG=new THREE.CapsuleGeometry(.17,.55,6,10).rotateZ(Math.PI/2);const mk=(geo,m,x,y,z,rx=0,rz=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.rotation.set(rx,0,rz);o.castShadow=true;g.add(o);return o;};
@@ -69,8 +69,8 @@ export function buildSquareProps(scene,obstacles){
  for(const [tx,tz] of [[-34,47],[-30,46.5],[-26,47.5],[-33,43],[-27.5,43.2]]){const ty=y0([tx,tz]);B.cyl(.025,.025,2.3,M.steel,tx,ty+1.15,tz+.9,6);B.add(new THREE.ConeGeometry(1.35,.45,10,1,true),M.parasol,tx,ty+2.25,tz+.9);}
  // Vélib' station: docks with grey-green bikes.
  const bikeTorus=new THREE.TorusGeometry(.33,.03,8,24).rotateY(Math.PI/2);
- for(let i=0;i<10;i++){const bx=-11+i*1.1,bz=58.5,by=y0([bx,bz]);B.box(.16,.95,.22,M.velib,bx,by+.47,bz-.9);B.box(.1,.06,.03,M.lime,bx,by+.85,bz-.79);}
- obstacles.push({x:-6,z:57.6,w:11.5,d:.4,h:1.1,label:'Velib station'});
+ for(let i=0;i<10;i++){const bx=-6+i*1.1,bz=58.5,by=y0([bx,bz]);B.box(.16,.95,.22,M.velib,bx,by+.47,bz-.9);B.box(.1,.06,.03,M.lime,bx,by+.85,bz-.79);}
+ obstacles.push({x:-1,z:57.6,w:11.5,d:.4,h:1.1,label:'Velib station'});
  B.build(scene).forEach(m=>{m.castShadow=m.receiveShadow=true;});
  return (dt,now)=>{M.bulb.emissiveIntensity=.08+4*pavement.nightLight.value;panel.emissiveIntensity=.06+1.16*pavement.nightLight.value;
   spin.rotation.y+=dt*.32;for(const h of horses)h.g.position.y=h.base+Math.sin(now*1.6+h.a*3)*.18;};}

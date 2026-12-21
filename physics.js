@@ -1,3 +1,4 @@
+import {chairContact} from "./contacts.js";
 import { initStunts, updateStance, finishStance, tryRailCapture, stepRail, exitRail } from "./stunts.js";
 
 // Metres, seconds, radians. Drive velocities are projected onto the horizontal plane.
@@ -117,52 +118,18 @@ export function hurtVehicle(s, damage, cause, fall = false, side = 1) {
 
 // Three overlapping circular sections approximate the chair footprint. Check the
 // deepest contact only, otherwise the same bumper can apply three impulses.
-const AXLES = [0.24, 0, -0.19],
-  RADIUS = 0.345;
 function contact(s, o, fx, fz) {
-  if (o.soft || Math.abs(s.x - o.x) > o.w / 2 + 0.59 || Math.abs(s.z - o.z) > o.d / 2 + 0.59) return;
+  if (o.soft || o.loose || Math.abs(s.x - o.x) > o.w / 2 + 0.7 || Math.abs(s.z - o.z) > o.d / 2 + 0.7) return;
   if (o.railId && o.railId === s.lastRailId && s.railCooldown > 0) return;
   const top = o.railId ? o.h - 0.12 : o.h ?? 35;
-  if (s.y >= top - 0.04 || s.y + 1.5 <= (o.minY ?? 0)) return;
+  if (s.y >= top - 0.04 || s.y + 1.56 <= (o.minY ?? 0)) return;
   if (o.oneSided) {
     const a = o.oneSided;
     if ((s[a] - o[a]) * o.side < 0 || s["v" + a] * o.side >= 0) return;
   }
-  let depth = 0,
-    nx = 0,
-    nz = 0,
-    arm = 0;
-  for (const z of AXLES) {
-    const x0 = s.x + z * fx - o.x,
-      z0 = s.z + z * fz - o.z;
-    let dx = x0 - clamp(x0, -o.w / 2, o.w / 2),
-      dz = z0 - clamp(z0, -o.d / 2, o.d / 2),
-      d = Math.hypot(dx, dz);
-    if (d >= RADIUS - depth) continue;
-    if (d < 1e-6) {
-      const px = o.w / 2 - Math.abs(x0),
-        pz = o.d / 2 - Math.abs(z0);
-      if (px < pz) {
-        dx = Math.sign(x0) || 1;
-        dz = 0;
-        d = -px;
-      } else {
-        dz = Math.sign(z0) || 1;
-        dx = 0;
-        d = -pz;
-      }
-    } else {
-      dx /= d;
-      dz /= d;
-    }
-    if (RADIUS - d > depth) {
-      depth = RADIUS - d;
-      nx = dx;
-      nz = dz;
-      arm = z;
-    }
-  }
-  if (!depth) return;
+  const hit = chairContact(s, o, fx, fz);
+  if (!hit) return;
+  const {depth, nx, nz, arm} = hit;
   s.x += nx * (depth + 0.001);
   s.z += nz * (depth + 0.001);
   const vx = s.vx - (o.vx || 0),

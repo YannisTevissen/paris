@@ -10,7 +10,7 @@ import { SMAAPass } from "./vendor/jsm/postprocessing/SMAAPass.js";
 import { lensShader, LensHistory } from "./lens.js";
 import { GroundReflection } from "./reflections.js";
 // A restrained display-space grade. Sharpen the midtones after antialiasing,
-// limiting overshoot at bright specular edges. Only smear the periphery on boost.
+// limiting overshoot at bright specular edges.
 const GradeShader = {
   uniforms: { tDiffuse: { value: null }, boost: { value: 0 } },
   vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
@@ -25,11 +25,6 @@ const GradeShader = {
   // Depth is log encoded by the lens. Avoid re-sharpening the skyline.
   float detail=1.-smoothstep(.24,.38,sampleColor.a);
   c+=detail*clamp((c-avg)*.19,-.018,.018);
-  if(boost>.01){
-    vec3 acc=c;float k=boost*.013*smoothstep(.04,.31,r);
-    for(int i=1;i<6;i++)acc+=texture2D(tDiffuse,vUv-d*k*float(i)*.2).rgb;
-    c=acc/6.;
-  }
   float l=dot(c,vec3(.2126,.7152,.0722));
   c=mix(vec3(l),c,1.075);
   c*=mix(vec3(.94,1.01,1.075),vec3(1.035,1.,.959),smoothstep(.15,.83,l));
@@ -59,8 +54,19 @@ const MotionBlurShader = {
   vec2 vel=(vUv-prev)*strength*smoothstep(subject+1.,subject+9.,-perspectiveDepthToViewZ(d,near,far));
   vec2 resolution=vec2(textureSize(tDiffuse,0));
   float len=length(vel*resolution);
-  vel*=min(1.,.011*resolution.y/max(.0001,len));
-  vec3 c=base.rgb;for(int i=1;i<10;i++)c+=texture2D(tDiffuse,vUv+vel*(float(i)/9.-.5)).rgb;gl_FragColor=vec4(c/10.,base.a);}`,
+  // Limit shutter travel to a few pixels and reject depth breaks.
+  vel*=smoothstep(.20,.49,abs(vUv.x-.5))*min(1.,min(4.,.004*resolution.y)/max(.0001,len));
+  if(length(vel*resolution)<.35){gl_FragColor=base;return;}
+  vec3 c=base.rgb;float weight=1.;
+  float z=perspectiveDepthToViewZ(d,near,far);
+  for(int i=-2;i<=2;i++){
+    if(i==0)continue;
+    vec2 uv=vUv+vel*float(i)*.25;
+    float dz=perspectiveDepthToViewZ(texture2D(tDepth,uv).r,near,far);
+    float gate=1.-smoothstep(.018,.09,abs(dz/z-1.));
+    c+=texture2D(tDiffuse,uv).rgb*gate;weight+=gate;
+  }
+  gl_FragColor=vec4(c/weight,base.a);}`,
 };
 // Crepuscular rays: bright, unoccluded sky is smeared towards the sun's screen position, so
 // light shafts pour between facades, trees and the tower at golden hour.
@@ -95,6 +101,9 @@ export class Visuals {
     this.sceneColor = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       depthTexture: new THREE.DepthTexture(1, 1),
+      // Coverage samples on the geometry pass only. Keep the post stack single-sampled.
+      samples: innerWidth >= 900 && innerWidth*innerHeight < 3200000
+        ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0,
     });
     this.mainPass = new RenderPass(scene, camera);
     this.composer = new EffectComposer(
@@ -107,7 +116,7 @@ export class Visuals {
     this.optics = new ShaderPass(lensShader);
     this.lens = this.optics.uniforms.lens.value;
     this.optics.uniforms.tDepth.value = this.sceneColor.depthTexture;
-    this.lens.set(4, 10, 1.95);
+    this.lens.set(6, 11, 1.08);
     this.ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
     this.ao.blendIntensity = 0.76;
     this.ao.updateGtaoMaterial({
@@ -283,7 +292,7 @@ export class Visuals {
     lensUniforms.reprojection.value.multiplyMatrices(this.prevViewProj, u.invViewProj.value);
     // Blur length is a fixed shutter, so it does not grow when the frame rate drops.
     u.strength.value = this.speedBlur * Math.min(1.6, 1 / 60 / Math.max(dt, 1 / 240));
-    this.blur.enabled = this.history.valid && this.speedBlur > 0.002;
+    this.blur.enabled = this.history.valid && dt < .055 && this.speedBlur > 0.025;
     // Rays come from the HDRI's own sun (low on the horizon), where the sky glow actually is.
     cam.getWorldDirection(this.camForward);
     const facing = this.camForward.dot(this.sunDirection);

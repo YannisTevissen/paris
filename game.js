@@ -1,6 +1,7 @@
 import * as THREE from "./vendor/three.module.js";
 import { cloudUniform, applyClouds } from "./atmosphere.js";
 import { surface, preparePBR, worldUV, batchStatic, sunUniform } from "./materials.js";
+import { buildDistrict, shelter, stations, activity, timeTrial } from "./district.js";
 import { buildCity, buildVista } from "./city.js";
 import { groundHeight } from "./street.js";
 import { plantTrees, updateTrees } from "./trees.js";
@@ -18,6 +19,7 @@ import { buildSkatepark } from "./skatepark.js";
 import { buildPlaza } from "./plaza.js";
 import { buildMatte } from "./matte.js";
 import { buildSquareProps } from "./square_props.js";
+import { Weather } from "./weather.js";
 import { Daylight } from "./daylight.js";
 import { buildDynamicProps } from "./dynprops.js";
 import { buildPlay } from "./play.js";
@@ -98,7 +100,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.86;
 $("world").appendChild(renderer.domElement);
-const camera = new THREE.PerspectiveCamera(54, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.24, 3200);
+const camera = new THREE.PerspectiveCamera(40, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.24, 3200);
 const hemi = new THREE.HemisphereLight("#dfe9ff", "#6b5f4a", 0.18);
 scene.add(hemi); // Sun carries most of the light; the sky only fills, so shadows and drifting cloud shade read.
 const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.5), 5.6);
@@ -125,6 +127,7 @@ function placeSun(p) {
   sun.target.updateMatrixWorld();
 }
 // Paris square, street walls, valley view, plane trees and street furniture.
+const weather = new Weather(scene);
 const city = buildCity(scene);
 const obstacles = city.obstacles;
 const treeSpots = [];
@@ -138,6 +141,8 @@ for (const s of [-1, 1]) {
     treeSpots.push({ x: s * x, z: -57.5, grate: true });
   }
 }
+buildDistrict(scene, obstacles, treeSpots);
+const trial = timeTrial(scene);
 plantTrees(scene, [...treeSpots, ...city.valleyTrees], obstacles);
 furnish(scene, obstacles, await furniture);
 await carsReady;
@@ -155,7 +160,7 @@ const rails = park.rails,
 const plaza = buildPlaza(scene, obstacles, rails);
 const matte = buildMatte(scene, scene.fog.color);
 const squareProps = buildSquareProps(scene, obstacles);
-const dynProps = buildDynamicProps(scene, obstacles);
+
 const kidModels = (await children).filter(Boolean);
 const playUpdate = buildPlay(scene, kidModels);
 const daylight = new Daylight({ scene, renderer, sun, hemi, visuals, matte, fog: scene.fog });
@@ -166,11 +171,12 @@ loading.textContent = "Lighting the streets…";
 // Visible perimeter walls match the collision boundary.
 for (const x of [-126, 126]) obstacles.push({ x, z: 0, w: 0.8, d: 252, h: 1.3, label: "Boundary wall" });
 for (const z of [-126, 126]) obstacles.push({ x: 0, z, w: 252, d: 0.8, h: 1.3, label: "Boundary wall" });
+const dynProps = buildDynamicProps(scene, obstacles);
 batchStatic(scene, new Set());
 // Six-wheel mid-drive power chair and seated rider (see avatar.js).
 const avatar = buildAvatar(scene, ...(await playerModels));
 const { player, rig, wheels, jets, rider, casters, joints } = avatar;
-const crashRider = new CrashRider(scene, avatar.riderMaterials);
+const crashRider = new CrashRider(scene, avatar.riderMaterials, avatar.skinModel);
 const shadow = contactShadow(scene),
   marks = tyreMarks(scene),
   beam = ridingLights(rig);
@@ -237,6 +243,9 @@ function popup(s) {
   trickTimeout = 2.5;
 }
 function reset() {
+  trial.cancel();
+  $("trial").hidden = true;
+  $("context").hidden = true;
   crashRider.stop();
   rider.visible = true;
   $("crash").hidden = true;
@@ -268,6 +277,7 @@ function reset() {
 function openHelp() {
   if (photoMode || photoBusy || paused) return;
   $("change-time").textContent = "Time · " + daylight.mode;
+  $("challenge").disabled = vehicle.state !== "riding";
   paused = true;
   keys.clear();
   if (typeof stick !== "undefined") {
@@ -281,6 +291,7 @@ function openHelp() {
 function closeHelp() {
   paused = false;
   $("dialog").close();
+  $("pause").blur();
   clock.getDelta();
 }
 $("start").onclick = start;
@@ -293,6 +304,7 @@ $("dialog").addEventListener("cancel", (e) => {
 });
 const hud = { speed: 0, score: 0, health: 0, lastScore: 0, lastHealth: 100 };
 const gameKeys = [
+  "KeyX",
   "KeyT",
   "KeyF",
   "KeyG",
@@ -317,7 +329,7 @@ const gameKeys = [
 addEventListener("keydown", (e) => {
   if (
     !gameKeys.includes(e.code) ||
-    e.target.closest?.("input,textarea") ||
+    e.target.closest?.("input,textarea,select") ||
     (e.code === "Space" && e.target.closest?.("button"))
   )
     return;
@@ -336,6 +348,10 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (paused) return;
+  if (e.code === "KeyX") {
+    interact();
+    return;
+  }
   if (e.code === "KeyR") reset();
   if (e.code === "KeyC") cycleCamera();
   if (e.code === "KeyM") document.body.classList.toggle("show-map");
@@ -345,7 +361,8 @@ addEventListener("keydown", (e) => {
     if (started) popup(stamp);
     return;
   }
-  if ((e.code === "KeyF" || e.code === "KeyG") && started && !paused) flipVehicle(vehicle, e.code === "KeyF" ? 1 : -1);
+  if ((e.code === "KeyF" || e.code === "KeyG") && started && !paused)
+    flipVehicle(vehicle, e.code === "KeyF" ? 1 : -1);
   keys.add(e.code);
   if (!started) start();
   if (e.code === "Space") jump();
@@ -468,6 +485,7 @@ function readPad() {
   if (edge(2)) flipVehicle(vehicle, 1);
   if (edge(3)) cycleCamera();
   if (edge(1)) reset();
+  if (edge(12)) interact();
   return { x: gp.axes[0] || 0, y: gp.axes[1] || 0, boost: b(7) || b(5), lean: b(4) || b(6) };
 }
 function terrain(x, z) {
@@ -477,6 +495,7 @@ function terrain(x, z) {
   return ground < 0 ? ground : Math.max(ground, park.height(x, z), plaza.height(x, z));
 }
 function surfaceUnder(v) {
+  if (shelter(v.x, v.z)) return { grip: 1, rolling: 0, wet: 0, rough: 0.05 };
   return surfaceAt(
     v.x,
     v.z,
@@ -513,7 +532,8 @@ function bank() {
   const points = Math.round(airTime * 120 + rotations * 600 + flips * 1000);
   score += points;
   if (rotations) spins++;
-  if (points > 50) popup((flips ? "FRONT FLIP" : rotations ? rotations * 360 + "° SPIN" : "CLEAN AIR") + " +" + points);
+  if (points > 50)
+    popup((flips ? "FRONT FLIP" : rotations ? rotations * 360 + "° SPIN" : "CLEAN AIR") + " +" + points);
   $("score").textContent = String(score).padStart(6, "0");
   if (score > best) {
     best = score;
@@ -559,7 +579,7 @@ const streaks = new THREE.LineSegments(streakGeo, streakMat);
 streaks.frustumCulled = false;
 camera.add(streaks);
 function updateStreaks(dt) {
-  const amount = Math.min(1, Math.max(0, (speed - 15) / 11)) * 0.28 + boostGlow * 0.45;
+  const amount = Math.min(1, Math.max(0, (speed - 15) / 11)) * 0.045 + boostGlow * 0.11;
   streakMat.opacity = amount;
   streaks.visible = amount > 0.01 && started;
   if (!streaks.visible) return;
@@ -607,7 +627,11 @@ function emitSmoke(dt) {
   smokeTimer = 0;
   for (const side of [-1, 1]) {
     const sp = smoke[smokeIndex++ % smoke.length];
-    sp.position.set(pos.x + Math.cos(heading) * side * 0.275, pos.y + 0.14, pos.z - Math.sin(heading) * side * 0.275);
+    sp.position.set(
+      pos.x + Math.cos(heading) * side * CHAIR.driveX,
+      pos.y + 0.14,
+      pos.z - Math.sin(heading) * side * CHAIR.driveX
+    );
     sp.scale.setScalar(0.6);
     sp.userData.life = 1;
     sp.userData.vy = 0.4 + Math.random() * 0.4;
@@ -653,7 +677,11 @@ function emitSpray(dt) {
     rz = -Math.sin(heading);
   for (const side of [-1, 1]) {
     const sp = spray[sprayIndex++ % spray.length];
-    sp.position.set(pos.x + rx * side * 0.3 + fx * 0.1, pos.y + 0.12, pos.z + rz * side * 0.3 + fz * 0.1);
+    sp.position.set(
+      pos.x + rx * side * CHAIR.driveX + fx * 0.1,
+      pos.y + 0.12,
+      pos.z + rz * side * CHAIR.driveX + fz * 0.1
+    );
     sp.userData.v.set(
       -fx * speed * 0.35 + rx * side * 0.8,
       0.9 + Math.random() * 0.6,
@@ -702,8 +730,10 @@ function update(dt) {
     if (!paused) traffic(dt, pos);
     return;
   }
-  let forward = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0),
-    side = (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0);
+  let forward =
+      (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0),
+    side =
+      (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0);
   // Joystick (on-screen or gamepad, whichever is pushed further), with a small dead zone at the centre.
   let sx = stick.x,
     sy = stick.y,
@@ -811,7 +841,9 @@ function update(dt) {
     const visPitch = spr(chassis.pitch, THREE.MathUtils.clamp(-chassis.accel * 0.0055, -0.06, 0.07), 180, 16),
       visRoll = spr(chassis.roll, THREE.MathUtils.clamp(chassis.lat * 0.0055, -0.06, 0.06), 160, 14);
     chassis.air +=
-      ((vehicle.grounded ? 0 : THREE.MathUtils.clamp(-Math.atan2(vehicle.vy, Math.max(speed, 2)) * 0.45, -0.38, 0.38)) -
+      ((vehicle.grounded
+        ? 0
+        : THREE.MathUtils.clamp(-Math.atan2(vehicle.vy, Math.max(speed, 2)) * 0.45, -0.38, 0.38)) -
         chassis.air) *
       (1 - Math.exp(-dt * (vehicle.grounded ? 10 : 2.5)));
     rig.rotation.set(
@@ -822,7 +854,7 @@ function update(dt) {
     // Rider inertia: torso leans against the acceleration, the head stays level and looks into turns.
     joints.spine.rotation.x = spr(
       chassis.lean,
-      THREE.MathUtils.clamp(-chassis.accel * 0.018 + vehicle.springVelocity * 0.02, -0.22, 0.26),
+      THREE.MathUtils.clamp(-chassis.accel * 0.014 + vehicle.springVelocity * 0.02, -0.035, 0.22),
       70,
       9
     );
@@ -831,7 +863,7 @@ function update(dt) {
     joints.neck.rotation.z = -joints.spine.rotation.z * 0.7;
     joints.head.rotation.y +=
       (THREE.MathUtils.clamp(vehicle.yawRate * 0.22, -0.4, 0.4) - joints.head.rotation.y) * (1 - Math.exp(-dt * 5));
-    avatar.applyJoints();
+
     // Rotate around the wheel edge that still supports the chair, rather than its centre.
     const E = CHAIR.edge,
       pivot = new THREE.Vector3(
@@ -893,7 +925,7 @@ function update(dt) {
   boostGlow += ((vehicle.boost ? 1 : 0) - boostGlow) * (1 - Math.exp(-dt * (vehicle.boost ? 6 : 2.5)));
   visuals.boost = boostGlow;
   visuals.speedBlur =
-    vehicle.state === "riding" ? Math.min(1, Math.max(0, (speed - 8) / 18)) * 0.52 + boostGlow * 0.22 : 0;
+    vehicle.state === "riding" ? Math.min(1, Math.max(0, (speed - 8) / 18)) * 0.13 + boostGlow * 0.045 : 0;
   if (grounded && speed > 8 && vehicle.slip > 2.2 && input.surface.wet < 0.28 && vehicle.state === "riding")
     emitSmoke(dt);
   if (grounded && speed > 4 && input.surface.wet > 0.28 && vehicle.state === "riding") emitSpray(dt);
@@ -948,7 +980,7 @@ $("respawn").onclick = () => {
 };
 $("save-photo").onclick = () => {
   const a = document.createElement("a");
-  a.download = "paris-overdrive.png";
+  a.download = "paris-roue-libre.png";
   a.href = renderer.domElement.toDataURL("image/png");
   a.click();
 };
@@ -981,6 +1013,69 @@ function cameraClearance(target, eye) {
   }
   return nearest < 1 ? Math.max(0.1, nearest - 0.04) : 1;
 }
+function arrive([x, z, yaw]) {
+  const { health, nitro: charge } = vehicle;
+  reset();
+  vehicle.health = health;
+  vehicle.nitro = charge;
+  const y = terrain(x, z);
+  pos.set(x, y, z);
+  prior.copy(pos);
+  Object.assign(vehicle, { x, y, z, yaw });
+  follow.yaw = priorYaw = heading = yaw;
+  follow.elevation = y;
+  start();
+}
+function launchTrial() {
+  if (paused) closeHelp();
+  if (vehicle.state !== "riding") return;
+  arrive([-81, 27, -Math.PI / 2]);
+  trial.start();
+  document.body.classList.add("show-map");
+  popup("Passage des Arts · départ");
+}
+function interact() {
+  if (!started || paused || vehicle.state !== "riding" || !vehicle.grounded || trial.current) return;
+  const a = activity(pos.x, pos.z);
+  if (a?.to) {
+    arrive(a.to.exit);
+    popup("Métro · " + a.to.name);
+  } else if (a?.cafe) {
+    vehicle.health = vehicle.nitro = 100;
+    hud.health = 3;
+    popup("Café · santé et nitro à 100 %");
+  } else if (a?.tour) launchTrial();
+}
+$("context").onclick = interact;
+$("challenge").onclick = launchTrial;
+function updateDistrict(dt) {
+  const action = $("context"),
+    timer = $("trial");
+  const riding = vehicle.state === "riding";
+  const a = riding && vehicle.grounded && !trial.current && activity(pos.x, pos.z);
+  action.hidden = !a;
+  if (a && action.dataset.label !== a.text) {
+    action.dataset.label = a.text;
+    action.textContent = "X  ·  " + a.text;
+  }
+  if (!riding) trial.cancel();
+  const run = trial.step(dt, pos);
+  timer.hidden = !run?.gate;
+  if (run?.gate) {
+    timer.textContent =
+      run.gate + " / " + run.total + "   ·   " + run.distance + " m   ·   " + run.time.toFixed(1) + " s";
+  } else if (run?.points) {
+    let bestTime = Infinity;
+    try {
+      bestTime = Number(localStorage.getItem("roue-libre-tour")) || Infinity;
+      if (run.time < bestTime) localStorage.setItem("roue-libre-tour", run.time);
+    } catch {}
+    awardStunt({
+      name: (run.time < bestTime ? "Record · " : "Arrivée · ") + run.time.toFixed(2) + " s",
+      points: run.points,
+    });
+  }
+}
 function drawMap() {
   mc.clearRect(0, 0, 160, 160);
   mc.strokeStyle = "#d9ecec33";
@@ -995,18 +1090,46 @@ function drawMap() {
     mc.lineTo(150, i);
     mc.stroke();
   }
+  mc.fillStyle = "#a5bcc24d";
+  for (const s of [-1, 1])
+    for (const [a, b] of [
+      [-64, -35],
+      [-21, 20],
+      [34, 64],
+    ])
+      mc.fillRect(80 + (s > 0 ? 84 : -103) * 0.52, 80 + a * 0.52, 19 * 0.52, (b - a) * 0.52);
+  mc.font = "bold 10px sans-serif";
+  mc.textAlign = "center";
+  mc.fillStyle = "#fbdb72";
+  for (const { x, z } of stations) mc.fillText("M", 80 + x * 0.52, 84 + z * 0.52);
+  mc.fillStyle = "#faf9ef";
+  mc.fillText("G", 18, 97);
+  mc.fillText("C", 142, 97);
+  if (trial.current) {
+    const [x, z] = trial.current;
+    mc.strokeStyle = "#dcff4b";
+    mc.lineWidth = 1.6;
+    mc.beginPath();
+    mc.moveTo(80 + pos.x * 0.52, 80 + pos.z * 0.52);
+    mc.lineTo(80 + x * 0.52, 80 + z * 0.52);
+    mc.stroke();
+    mc.beginPath();
+    mc.arc(80 + x * 0.52, 80 + z * 0.52, 4, 0, Math.PI * 2);
+    mc.stroke();
+  }
   mc.strokeStyle = "#dbfc5599";
   mc.lineWidth = 2;
   for (const r of rails) {
     mc.beginPath();
-    mc.moveTo(80 + r.ax * 0.8, 80 + r.az * 0.8);
-    mc.lineTo(80 + r.bx * 0.8, 80 + r.bz * 0.8);
+    mc.moveTo(80 + r.ax * 0.52, 80 + r.az * 0.52);
+    mc.lineTo(80 + r.bx * 0.52, 80 + r.bz * 0.52);
     mc.stroke();
   }
   mc.fillStyle = "#dce4d580";
-  for (let r of ramps) mc.fillRect(80 + r.x * 0.8 - r.w * 0.4, 80 + r.z * 0.8 - r.d * 0.4, r.w * 0.8, r.d * 0.8);
+  for (let r of ramps)
+    mc.fillRect(80 + r.x * 0.52 - r.w * 0.26, 80 + r.z * 0.52 - r.d * 0.26, r.w * 0.52, r.d * 0.52);
   mc.save();
-  mc.translate(80 + pos.x * 0.8, 80 + pos.z * 0.8);
+  mc.translate(80 + pos.x * 0.52, 80 + pos.z * 0.52);
   mc.rotate(-heading);
   mc.fillStyle = "#e6ff70";
   mc.beginPath();
@@ -1026,7 +1149,7 @@ function animate() {
     });
     return;
   }
-  cloudUniform.value = performance.now() * 0.001;
+  cloudUniform.value = weather.state.clock;
   update(dt);
   if (!paused) {
     for (const e of life(dt, pos, started ? speed : 0))
@@ -1042,10 +1165,11 @@ function animate() {
     playUpdate(dt, pos);
   }
   plaza.update(dt, performance.now() * 0.001);
-  updateTrees(performance.now() * 0.001);
+  updateTrees(weather.state.clock);
 
   {
     const now = performance.now() * 0.001;
+    daylight.weather = weather.update(dt);
     daylight.update(now);
 
     sunDir.copy(daylight.lightDir);
@@ -1061,12 +1185,31 @@ function animate() {
   shadow(vehicle, terrain(pos.x, pos.z));
   beam(vehicle);
   const now = performance.now() * 0.001;
+  if (!paused && rider.visible) {
+    const breath = Math.sin(now * 1.95 + 0.3 * Math.sin(now * 0.55));
+    const look = Math.sin(now * 0.83) * Math.pow(0.5 + 0.5 * Math.sin(now * 1.23), 3);
+    const rest = 1 - THREE.MathUtils.smoothstep(speed, 1, 7);
+    joints.spine.rotation.x = Math.max(-0.044, chassis.lean.x) + breath * 0.009 + 0.012;
+    joints.spine.rotation.y = look * 0.047 * rest - vehicle.yawRate * 0.023;
+    joints.neck.rotation.x = -joints.spine.rotation.x * 0.51 + Math.sin(now * 2.07) * 0.013;
+    joints.neck.rotation.y = rest * look * 0.19;
+    joints.head.rotation.x = 0.023 * Math.sin(now * 1.33) + 0.012 * breath + chassis.air * 0.18;
+    avatar.drape(
+      dt,
+      now,
+      speed + weather.state.wind,
+      chassis.lat * 0.18,
+      chassis.accel * 0.16 + vehicle.springVelocity * 2
+    );
+    avatar.applyJoints();
+  }
   if (!started) jets.forEach((j) => (j.visible = false));
   landingShake *= Math.exp(-dt * 10);
   follow.update(dt, pos, heading, vehicle, started, cameraMode, boostGlow, landingShake, now);
   visuals.lens.copy(follow.lens);
   matte.update(camera);
   daylight.follow(camera, now);
+  weather.draw(dt, now, camera, shelter);
   updateStreaks(dt);
   updateSmoke(dt);
   updateSpray(dt);
@@ -1074,6 +1217,7 @@ function animate() {
     trickTimeout -= dt;
     if (trickTimeout < 0) $("trick").textContent = "";
   }
+  if (started && !paused) updateDistrict(dt);
   if (document.body.classList.contains("show-map")) drawMap();
   placeSun(pos);
   visuals.adapt(dt);
@@ -1109,5 +1253,10 @@ window.__game = {
   renderer,
   visuals,
 };
+const spot = new URLSearchParams(location.search).get("spot");
+if (spot === "cafe") arrive([106, 27, Math.PI / 2]);
+if (spot === "gallery") arrive([-106, 27, -Math.PI / 2]);
+if (spot === "metro") arrive([-111, -28, -Math.PI / 2]);
+if (spot === "chrono") launchTrial();
 $("loading").hidden = true;
 animate();
