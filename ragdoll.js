@@ -171,7 +171,7 @@ export class CrashRider {
           p.prev.z += (p.pos.z - p.prev.z) * 0.25;
         }
         for (const o of obstacles) {
-          if (p.pos.y - radius > (o.h ?? 35) || p.pos.y + radius < (o.minY ?? 0)) continue;
+          if (p.pos.y - radius > (o.h ?? 35) || p.pos.y + radius < (o.minY ?? -35)) continue;
           const hit = contactAt(p.pos.x, p.pos.z, radius, o);
           if (hit) {
             const { nx, nz, depth } = hit;

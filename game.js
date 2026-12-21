@@ -1,13 +1,16 @@
 import * as THREE from "./vendor/three.module.js";
 import { cloudUniform, applyClouds } from "./atmosphere.js";
 import { surface, preparePBR, worldUV, batchStatic, sunUniform } from "./materials.js";
-import { buildDistrict, shelter, stations, activity, timeTrial } from "./district.js";
-import { buildCity, buildVista } from "./city.js";
-import { groundHeight } from "./street.js";
+import { shelter, stations, activity, timeTrial } from "./district.js";
+import { buildCity } from "./city.js";
+import { groundHeight as terrain, inPool } from "./terrain.js";
+import { map as cartography } from "./geodata.js";
+import { gildedFigures } from "./trocadero.js";
+import { segmentClearance, nearbyObstacles } from "./contacts.js";
 import { plantTrees, updateTrees } from "./trees.js";
 import { furnish } from "./props.js";
 import { buildAvatar, CHAIR } from "./avatar.js";
-import { parkCars, createTraffic, loadCarModels } from "./cars.js";
+import { parkCars, createTraffic } from "./cars.js";
 import { createLife } from "./life.js";
 import { loadModels, loadGLB } from "./models.js";
 
@@ -15,10 +18,7 @@ import { createVehicle, jumpVehicle, stepVehicle, hurtVehicle, flipVehicle } fro
 
 import { RideCamera } from "./camera.js";
 import { Visuals } from "./rendering.js";
-import { buildSkatepark } from "./skatepark.js";
-import { buildPlaza } from "./plaza.js";
 import { buildMatte } from "./matte.js";
-import { buildSquareProps } from "./square_props.js";
 import { Weather } from "./weather.js";
 import { Daylight } from "./daylight.js";
 import { buildDynamicProps } from "./dynprops.js";
@@ -41,8 +41,8 @@ const playerModels = Promise.all(
     })
   )
 );
-const furniture = loadModels(["street_lamp_01", "outdoor_table_chair_set_01", "potted_plant_02", "planter_box_01"]);
-const carsReady = loadCarModels();
+const furniture = loadModels(["street_lamp_01"]);
+
 const surfaces = preparePBR();
 const people = Promise.all(
   [
@@ -130,48 +130,26 @@ function placeSun(p) {
 const weather = new Weather(scene);
 const city = buildCity(scene);
 const obstacles = city.obstacles;
-const treeSpots = [];
-for (const s of [-1, 1]) {
-  for (let z = -58; z <= 58; z += 9.5) {
-    treeSpots.push({ x: s * 66, z });
-    treeSpots.push({ x: s * 76.5, z: z + 4.75 });
-  }
-  for (let x = 24; x <= 56; x += 9.5) {
-    treeSpots.push({ x: s * x, z: 57.5, grate: true });
-    treeSpots.push({ x: s * x, z: -57.5, grate: true });
-  }
-}
-buildDistrict(scene, obstacles, treeSpots);
+const treeSpots = city.trees;
+const rails = city.rails;
 const trial = timeTrial(scene);
 plantTrees(scene, [...treeSpots, ...city.valleyTrees], obstacles);
-furnish(scene, obstacles, await furniture);
-await carsReady;
+furnish(scene, obstacles, await furniture, rails);
+
 parkCars(scene, obstacles);
 const traffic = createTraffic(scene, obstacles);
 loading.textContent = "Bringing the square to life…";
 const walkers = (await people).filter(Boolean);
 await clipsReady;
+gildedFigures(scene, walkers, clips);
 const life = createLife(scene, obstacles, treeSpots, city.water, walkers, clips);
-// Concrete skate plaza (see skatepark.js): kickers, funbox, bank-to-quarter, ledge, manual pad, stair set, flat bars.
-const park = buildSkatepark(scene, obstacles);
-const rails = park.rails,
-  ramps = park.footprints;
-// Fountain, planted islands, bench-ledges and paving bands in the middle of the square (see plaza.js).
-const plaza = buildPlaza(scene, obstacles, rails);
 const matte = buildMatte(scene, scene.fog.color);
-const squareProps = buildSquareProps(scene, obstacles);
-
 const kidModels = (await children).filter(Boolean);
-const playUpdate = buildPlay(scene, kidModels);
+const playUpdate = buildPlay(scene, kidModels, obstacles);
 const daylight = new Daylight({ scene, renderer, sun, hemi, visuals, matte, fog: scene.fog });
-ramps.push(...plaza.footprints);
-plantTrees(scene, plaza.treeSpots, obstacles);
-
 loading.textContent = "Lighting the streets…";
-// Visible perimeter walls match the collision boundary.
-for (const x of [-126, 126]) obstacles.push({ x, z: 0, w: 0.8, d: 252, h: 1.3, label: "Boundary wall" });
-for (const z of [-126, 126]) obstacles.push({ x: 0, z, w: 252, d: 0.8, h: 1.3, label: "Boundary wall" });
 const dynProps = buildDynamicProps(scene, obstacles);
+const nearby = nearbyObstacles(obstacles);
 batchStatic(scene, new Set());
 // Six-wheel mid-drive power chair and seated rider (see avatar.js).
 const avatar = buildAvatar(scene, ...(await playerModels));
@@ -278,6 +256,7 @@ function openHelp() {
   if (photoMode || photoBusy || paused) return;
   $("change-time").textContent = "Time · " + daylight.mode;
   $("challenge").disabled = vehicle.state !== "riding";
+  for (const button of document.querySelectorAll("[data-spot]")) button.disabled = $("challenge").disabled;
   paused = true;
   keys.clear();
   if (typeof stick !== "undefined") {
@@ -430,6 +409,7 @@ view.addEventListener("pointerdown", (e) => {
 });
 view.addEventListener("pointermove", (e) => {
   if (e.pointerId !== stick.id) return;
+  if (e.pointerType === "mouse" && !e.buttons) return releaseStick(e);
   let dx = (e.clientX - stick.ox) / STICK_R,
     dy = (e.clientY - stick.oy) / STICK_R;
   stick.moved = Math.max(stick.moved, Math.hypot(e.clientX - stick.ox, e.clientY - stick.oy));
@@ -488,25 +468,12 @@ function readPad() {
   if (edge(12)) interact();
   return { x: gp.axes[0] || 0, y: gp.axes[1] || 0, boost: b(7) || b(5), lean: b(4) || b(6) };
 }
-function terrain(x, z) {
-  const ground = groundHeight(x, z);
-  // The park and fountain height functions return zero outside their footprints.
-  // Do not fill the recessed streets with that zero.
-  return ground < 0 ? ground : Math.max(ground, park.height(x, z), plaza.height(x, z));
-}
 function surfaceUnder(v) {
   if (shelter(v.x, v.z)) return { grip: 1, rolling: 0, wet: 0, rough: 0.05 };
-  return surfaceAt(
-    v.x,
-    v.z,
-    plaza.wet(v.x, v.z),
-    groundHeight(v.x, v.z),
-    Math.max(park.height(v.x, v.z), plaza.height(v.x, v.z))
-  );
+  const ground = terrain(v.x, v.z);
+  return surfaceAt(v.x, v.z, inPool(v.x, v.z), ground, ground);
 }
 pos.y = vehicle.y = terrain(pos.x, pos.z);
-// Ramp transitions may rise steeply without counting as a ledge.
-terrain.smooth = (x, z) => park.smooth(x, z);
 function awardStunt(result) {
   score += result.points;
   $("score").textContent = String(score).padStart(6, "0");
@@ -769,7 +736,7 @@ function update(dt) {
     const wasGrounded = vehicle.grounded;
     input.surface = surfaceUnder(vehicle);
     traffic(1 / 120, vehicle);
-    const landing = stepVehicle(vehicle, input, 1 / 120, terrain, obstacles, rails);
+    const landing = stepVehicle(vehicle, input, 1 / 120, terrain, nearby(vehicle.x, vehicle.z), rails);
     if (wasGrounded && !vehicle.grounded) jumps++;
     for (const e of dynProps(1 / 120, vehicle)) if (e.vrel > 6) landingShake = Math.max(landingShake, 0.04);
     if (landing) {
@@ -989,8 +956,13 @@ function cameraClearance(target, eye) {
     delta = eye.clone().sub(target).toArray();
   let nearest = 1;
   for (const o of obstacles) {
-    if ((o.h ?? 35) < 2) continue;
-    const mins = [o.x - o.w / 2 - 0.2, o.minY ?? 0, o.z - o.d / 2 - 0.2],
+    if ((o.h ?? 35) < Math.min(target.y, eye.y) - 0.15 || o.actor || o.loose) continue;
+    if (Math.abs(o.x - target.x) > o.w / 2 + 15 || Math.abs(o.z - target.z) > o.d / 2 + 15) continue;
+    if (o.ax !== undefined) {
+      nearest = Math.min(nearest, segmentClearance(o, start, delta));
+      continue;
+    }
+    const mins = [o.x - o.w / 2 - 0.2, o.minY ?? -35, o.z - o.d / 2 - 0.2],
       maxs = [o.x + o.w / 2 + 0.2, o.h ?? 35, o.z + o.d / 2 + 0.2];
     let low = 0,
       high = 1;
@@ -1029,10 +1001,10 @@ function arrive([x, z, yaw]) {
 function launchTrial() {
   if (paused) closeHelp();
   if (vehicle.state !== "riding") return;
-  arrive([-81, 27, -Math.PI / 2]);
+  arrive([-21, 35, Math.PI / 2]);
   trial.start();
   document.body.classList.add("show-map");
-  popup("Passage des Arts · départ");
+  popup("Tour du Trocadéro · départ");
 }
 function interact() {
   if (!started || paused || vehicle.state !== "riding" || !vehicle.grounded || trial.current) return;
@@ -1067,8 +1039,8 @@ function updateDistrict(dt) {
   } else if (run?.points) {
     let bestTime = Infinity;
     try {
-      bestTime = Number(localStorage.getItem("roue-libre-tour")) || Infinity;
-      if (run.time < bestTime) localStorage.setItem("roue-libre-tour", run.time);
+      bestTime = Number(localStorage.getItem("roue-libre-trocadero")) || Infinity;
+      if (run.time < bestTime) localStorage.setItem("roue-libre-trocadero", run.time);
     } catch {}
     awardStunt({
       name: (run.time < bestTime ? "Record · " : "Arrivée · ") + run.time.toFixed(2) + " s",
@@ -1076,60 +1048,53 @@ function updateDistrict(dt) {
     });
   }
 }
+const chart = document.createElement("canvas");
+chart.width = chart.height = 640;
+{
+  const ctx = chart.getContext("2d");
+  ctx.scale(4, 4);
+  ctx.translate(80, 69);
+  ctx.scale(0.28, 0.28);
+  function paint(rings, color) {
+    ctx.beginPath();
+    for (const path of rings) {
+      ctx.moveTo(...path[0]);
+      for (const [x, z] of path) ctx.lineTo(x, z);
+      ctx.closePath();
+    }
+    ctx.fillStyle = color;
+    ctx.fill("evenodd");
+  }
+  for (const region of cartography.roads) paint(region, "#b3d8df66");
+  for (const [h, ring, f, palace] of cartography.buildings) paint([ring], palace ? "#fce5b5ae" : "#ced9dc4a");
+  paint([cartography.basin], "#63e0e6");
+}
 function drawMap() {
   mc.clearRect(0, 0, 160, 160);
-  mc.strokeStyle = "#d9ecec33";
-  mc.lineWidth = 1;
-  for (let i = 25; i < 160; i += 27) {
-    mc.beginPath();
-    mc.moveTo(i, 10);
-    mc.lineTo(i, 150);
-    mc.stroke();
-    mc.beginPath();
-    mc.moveTo(10, i);
-    mc.lineTo(150, i);
-    mc.stroke();
-  }
-  mc.fillStyle = "#a5bcc24d";
-  for (const s of [-1, 1])
-    for (const [a, b] of [
-      [-64, -35],
-      [-21, 20],
-      [34, 64],
-    ])
-      mc.fillRect(80 + (s > 0 ? 84 : -103) * 0.52, 80 + a * 0.52, 19 * 0.52, (b - a) * 0.52);
-  mc.font = "bold 10px sans-serif";
+  mc.drawImage(chart, 0, 0, 160, 160);
+  const px = (x) => 80 + x * 0.28,
+    pz = (z) => 69 + z * 0.28;
+  mc.font = "bold 8px sans-serif";
   mc.textAlign = "center";
-  mc.fillStyle = "#fbdb72";
-  for (const { x, z } of stations) mc.fillText("M", 80 + x * 0.52, 84 + z * 0.52);
-  mc.fillStyle = "#faf9ef";
-  mc.fillText("G", 18, 97);
-  mc.fillText("C", 142, 97);
+  mc.fillStyle = "#ffdb76";
+  for (const { x, z } of stations) mc.fillText("M", px(x), pz(z) + 2.5);
+  mc.fillStyle = "#fff";
+  mc.fillText("G", px(-41), pz(35) + 2.5);
+  mc.fillText("C", px(41), pz(35) + 2.5);
   if (trial.current) {
     const [x, z] = trial.current;
     mc.strokeStyle = "#dcff4b";
     mc.lineWidth = 1.6;
     mc.beginPath();
-    mc.moveTo(80 + pos.x * 0.52, 80 + pos.z * 0.52);
-    mc.lineTo(80 + x * 0.52, 80 + z * 0.52);
+    mc.moveTo(px(pos.x), pz(pos.z));
+    mc.lineTo(px(x), pz(z));
     mc.stroke();
     mc.beginPath();
-    mc.arc(80 + x * 0.52, 80 + z * 0.52, 4, 0, Math.PI * 2);
+    mc.arc(px(x), pz(z), 4, 0, Math.PI * 2);
     mc.stroke();
   }
-  mc.strokeStyle = "#dbfc5599";
-  mc.lineWidth = 2;
-  for (const r of rails) {
-    mc.beginPath();
-    mc.moveTo(80 + r.ax * 0.52, 80 + r.az * 0.52);
-    mc.lineTo(80 + r.bx * 0.52, 80 + r.bz * 0.52);
-    mc.stroke();
-  }
-  mc.fillStyle = "#dce4d580";
-  for (let r of ramps)
-    mc.fillRect(80 + r.x * 0.52 - r.w * 0.26, 80 + r.z * 0.52 - r.d * 0.26, r.w * 0.52, r.d * 0.52);
   mc.save();
-  mc.translate(80 + pos.x * 0.52, 80 + pos.z * 0.52);
+  mc.translate(px(pos.x), pz(pos.z));
   mc.rotate(-heading);
   mc.fillStyle = "#e6ff70";
   mc.beginPath();
@@ -1152,19 +1117,10 @@ function animate() {
   cloudUniform.value = weather.state.clock;
   update(dt);
   if (!paused) {
-    for (const e of life(dt, pos, started ? speed : 0))
-      if (e.type === "knock" && vehicle.state === "riding") {
-        // Hitting someone costs momentum and, above a fast walk, hurts the rider too.
-        popup(e.speed > 7 ? "PEDESTRIAN DOWN · HARD HIT" : "PEDESTRIAN DOWN");
-        vehicle.vx *= 0.55;
-        vehicle.vz *= 0.55;
-        vehicle.springVelocity -= 1.2;
-        landingShake = Math.max(landingShake, 0.06);
-        if (e.speed > 4) hurtVehicle(vehicle, Math.min(70, (e.speed - 4) * 3.4), "Hit a pedestrian", e.speed > 17);
-      }
+    life(dt, pos, started ? speed : 0);
     playUpdate(dt, pos);
   }
-  plaza.update(dt, performance.now() * 0.001);
+  if (!paused) city.update(weather.state.clock);
   updateTrees(weather.state.clock);
 
   {
@@ -1179,7 +1135,7 @@ function animate() {
     }
     sunUniform.value.copy(sunDir);
   }
-  squareProps(dt, performance.now() * 0.001);
+
   player.position.copy(pos);
   player.rotation.y = heading;
   shadow(vehicle, terrain(pos.x, pos.z));
@@ -1253,10 +1209,29 @@ window.__game = {
   renderer,
   visuals,
 };
+const spots = {
+  cafe: [30, 35, Math.PI / 2],
+  gallery: [-30, 35, -Math.PI / 2],
+  metro: [-71.1, 68.3, -Math.PI / 2],
+  place: [0, 72, 0],
+  foch: [13, 106, -0.85],
+  jardins: [0, -71, Math.PI],
+  marches: [46, -16, Math.PI],
+  parvis: [0, 4, 0],
+  kleber: [-91, 147, 1.9],
+  chaillot: [1.5, 31, Math.PI / 2],
+  eylau: [1, 207, 0],
+};
+for (const button of document.querySelectorAll("[data-spot]")) {
+  button.onclick = () => {
+    closeHelp();
+    trial.cancel();
+    arrive(spots[button.dataset.spot]);
+    popup(button.textContent);
+  };
+}
 const spot = new URLSearchParams(location.search).get("spot");
-if (spot === "cafe") arrive([106, 27, Math.PI / 2]);
-if (spot === "gallery") arrive([-106, 27, -Math.PI / 2]);
-if (spot === "metro") arrive([-111, -28, -Math.PI / 2]);
+if (Object.hasOwn(spots, spot)) arrive(spots[spot]);
 if (spot === "chrono") launchTrial();
 $("loading").hidden = true;
 animate();

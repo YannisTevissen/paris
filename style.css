@@ -791,3 +791,7 @@ h1 em { white-space:nowrap; }
 #trial { pointer-events:none; }
 #challenge { width:100%; padding: 14px; border: 1px solid #fff4; border-radius:8px; margin-bottom:10px; }
 #challenge:hover { border-color:var(--lime); }
+
+.places { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:12px; }
+.places button { border:1px solid #fff3; border-radius:8px; padding:10px 0; font-size:13px; }
+.places button:hover, .places button:focus-visible { color:var(--lime); border-color:currentColor; }

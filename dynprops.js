@@ -1,7 +1,7 @@
 import {chairContact,contactAt,projectBody} from "./contacts.js";
 import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
-import {groundHeight} from './street.js';
+import {groundHeight} from './terrain.js';
 // Loose street objects you can knock about: Vélib' bikes, e-scooters, café tables and chairs, green
 // wheelie bins and roadworks cones. Each has a mass; the chair shoves it with its momentum (and loses
 // a little speed), it slides with friction, spins, and tall things tip over and lie where they fall.
@@ -72,14 +72,13 @@ export function buildDynamicProps(scene,obstacles){const T=makeTemplates(),props
  const add=(kind,x,z,yaw=0,lying=false)=>{const k=KINDS[kind],obj=T[kind].clone(true);obj.traverse(o=>{o.userData.static=true;});scene.add(obj);
   const p={kind,obj,x,z,yaw,vx:0,vz:0,wy:0,tilt:lying?Math.PI/2:0,tv:0,nx:Math.sin(yaw+1.57),nz:Math.cos(yaw+1.57),...k};props.push(p);return p;};
  // Vélib' bikes in their docks, e-scooters, café furniture, wheelie bins, roadworks cones.
- for(let i=0;i<10;i++){if(i%4===3)continue;add('bike',-6+i*1.1,58.5,0);}
- for(const [x,z,y,l] of [[-14,54,.4,false],[6,52.5,2.2,true],[22,46,-.8,false],[-4,30,1.4,true],[58,-20,.3,false],[-58,35,2,true]])add('scooter',x,z,y,l);
- for(const [tx,tz] of [[-34,47],[-30,46.5],[-26,47.5],[-33,43],[-27.5,43.2]]){add('table',tx,tz);for(const a of [0,Math.PI])add('chair',tx+Math.sin(a)*.62,tz+Math.cos(a)*.62,a+Math.PI);}
- for(const s of [-1,1])for(let x=-110;x<=110;x+=22){if(s<0&&Math.abs(x)<30)continue;add((x/22)%2?'bin':'binG',x+(Math.random()-.5)*2,s*84.55,s>0?Math.PI:0);add("binG",x+.75+(Math.random()-.5)*.5,s*84.55,s>0?Math.PI:0);}
- for(let i=0;i<7;i++){const a=i/7*Math.PI*2;add('cone',-48+Math.cos(a)*1.6,26+Math.sin(a)*1.6,a);}
+ for(let i=0;i<10;i++)if(i%4!==3)add('bike',-43+i*1.1,69,0)
+ for(const [x,z,y,l] of [[-14,54,.4,false],[6,52.5,2.2,true],[22,46,-.8,false],[-11,69,1.4,true],[58,-20,.3,false],[58,69,2,true]])add('scooter',x,z,y,l)
+ for(const [tx,tz] of [[-67,127],[-67,130],[-67,133],[20,38],[20,31]]){add('table',tx,tz);for(const a of [0,Math.PI])add('chair',tx+Math.sin(a)*.62,tz+Math.cos(a)*.62,a+Math.PI);}
+ for(const s of [-1,1])for(const [x,z] of [[51,67],[15,66],[21,16],[22,49],[7,159],[66,154]])add("binG",s*x,z,Math.PI)
  // Keep live references to moving traffic. Sample the full length of long
  // objects and rotate their contact geometry with the visible mesh.
- const statics=obstacles.filter(o=>!o.soft && o.h>.16 && !(o.minY>1.3));
+ const statics=obstacles.filter(o=>!o.soft && o.h>-14 && !(o.minY>1.3));
  const axis=new THREE.Vector3(),yawQ=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),v=new THREE.Vector3();
  const shapes={
    bike:[[0,.32,-.54,.34],[0,.35,0,.32],[0,.32,.54,.34],[0,.88,-.54,.29],[0,.84,.17,.22]],
@@ -166,7 +165,7 @@ export function buildDynamicProps(scene,obstacles){const T=makeTemplates(),props
  function walls(p){
    for(const c of p.parts){
      // The collision point is the centre of each part, not the hinge.
-     c.vx=p.vx;c.vz=p.vz;
+     c.floor=groundHeight(c.x,c.z);c.vx=p.vx;c.vz=p.vz;
      if(!projectBody(c,c.radius,0,0,statics))continue;
      p.x=c.x-c.dx;p.z=c.z-c.dz;p.vx=c.vx;p.vz=c.vz;
      sync(p);

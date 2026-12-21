@@ -122,7 +122,7 @@ function contact(s, o, fx, fz) {
   if (o.soft || o.loose || Math.abs(s.x - o.x) > o.w / 2 + 0.7 || Math.abs(s.z - o.z) > o.d / 2 + 0.7) return;
   if (o.railId && o.railId === s.lastRailId && s.railCooldown > 0) return;
   const top = o.railId ? o.h - 0.12 : o.h ?? 35;
-  if (s.y >= top - 0.04 || s.y + 1.56 <= (o.minY ?? 0)) return;
+  if (s.y >= top - 0.04 || s.y + 1.56 <= (o.minY ?? -35)) return;
   if (o.oneSided) {
     const a = o.oneSided;
     if ((s[a] - o[a]) * o.side < 0 || s["v" + a] * o.side >= 0) return;
@@ -137,6 +137,7 @@ function contact(s, o, fx, fz) {
   const lever = arm * (fz * nx - fx * nz);
   const speed = -(vx * nx + vz * nz + s.yawRate * lever);
   if (speed <= 0) return;
+  o.onContact?.(speed, nx, nz);
   // A yielding bumper at walking speed, a little restitution at speed. Let a
   // glancing blow slide down a wall and turn the chassis about the impact point.
   const impulse = (speed * (1 + 0.085 * smooth(speed / 6))) / (1 + lever * lever * 2.6);
@@ -292,8 +293,8 @@ function tumble(s, dt, terrain, obstacles) {
   s.crashPitch += s.crashAngular * dt;
   s.crashRoll = follow(s.crashRoll, Math.sign(s.crashAngular) * 1.25, 3, dt);
   collide(s, obstacles);
-  s.x = clamp(s.x, -123, 123);
-  s.z = clamp(s.z, -120, 120);
+  s.x = clamp(s.x, -218, 218);
+  s.z = clamp(s.z, -228, 297);
 }
 export function stepVehicle(s, input, dt, terrain, obstacles = [], rails = []) {
   s.railCooldown = Math.max(0, s.railCooldown - dt);
@@ -376,6 +377,6 @@ export function stepVehicle(s, input, dt, terrain, obstacles = [], rails = []) {
   s.suspension = clamp(s.suspension + s.springVelocity * dt, -0.075, 0.05);
   if (updateStance(s, input, dt, acceleration))
     hurtVehicle(s, 22, "Tipped beyond balance", true, Math.sign(s.tiltRoll || s.tiltPitch) || 1);
-  if (Math.abs(s.x) > 126 || Math.abs(s.z) > 126 || s.y < -10) hurtVehicle(s, 100, "Outside the city", true);
+  if (Math.abs(s.x) > 222 || s.z > 302 || s.z < -232 || s.y < -21) hurtVehicle(s, 100, "Outside the city", true);
   return landing;
 }

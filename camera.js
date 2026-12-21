@@ -7,7 +7,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Distances are metres. Offset is positive to the rider's right. Keep the
 // wide lens useful for planning tricks and give the close lens a clear lane.
 const views = [
-  { distance: 6.55, height: 1.82, side: 0, lift: 0.64, fov: 40, reach: 11, iris: 1.08 },
+  { distance: 7.25, height: 1.68, side: 0, lift: 1.28, fov: 40, reach: 11, iris: 1.08 },
   { distance: 11.7, height: 6.65, side: 0, lift: 0, fov: 46, reach: 22, iris: 0.76 },
   { distance: 5.3, height: 1.48, side: 0.55, lift: 0, fov: 37, reach: 8, iris: 1.22 },
 ];
@@ -46,9 +46,9 @@ export class RideCamera {
       this.intro.set(
         portrait ? -0.45 : -1.39 * Math.min(1, camera.aspect / 1.53),
         portrait ? 1.22 : 1.27,
-        portrait ? 5.65 : 4.38
+        portrait ? 5.65 : 4.95
       );
-      this.introAim.set(portrait ? -0.2 : -0.49, portrait ? 1.63 : 0.18, -10);
+      this.introAim.set(portrait ? -0.2 : -0.49, portrait ? 1.63 : 0.72, -10);
       camera.position.copy(pos).add(this.intro);
       camera.lookAt(target.copy(camera.position).add(this.introAim));
       camera.fov = portrait ? 48 : 45;
@@ -80,20 +80,23 @@ export class RideCamera {
     for (const key of ["distance", "height", "side", "lift", "fov", "reach", "iris"]) {
       this[key] += (view[key] - this[key]) * change;
     }
+    const stairs = smoothstep(Math.abs(pos.x),30,39)*(1-smoothstep(Math.abs(pos.x),61,75))*
+      smoothstep(-pos.z,5,21)*(1-smoothstep(-pos.z,48,61));
     const distance = this.distance + pace * 0.57 + boost * 0.18;
     const ahead = 3.45 + pace * 3.4;
     forward.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     right.set(-forward.z, 0, forward.x);
     const offset = this.side * Math.min(1, camera.aspect / 1.08);
     eye.copy(pos).addScaledVector(forward, -distance).addScaledVector(right, offset);
-    eye.y = this.elevation + this.height + 0.24 * pace;
+    eye.y = this.elevation + this.height + 0.24 * pace + stairs*1.37;
     target
       .copy(pos)
       .addScaledVector(forward, ahead)
       .addScaledVector(right, offset * 0.65 - ahead * this.turn);
     target.y = this.elevation + 1.38 + this.pitch;
     // Keep the entire skyline in the chase shot at low speeds.
-    target.y += this.lift * (1 - pace);
+    const towerView = smoothstep(-forward.z, .79, .98) * (1-smoothstep(Math.abs(pos.x),20,60));
+    target.y += this.lift * (1 - pace) * towerView * (1-stairs) - .68*(1-towerView) - stairs*.82;
 
     // Ease from the menu into the chase shot, including its initial pitch.
     this.transition = Math.min(1, this.transition + dt / 0.74);

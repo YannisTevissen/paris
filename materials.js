@@ -56,14 +56,16 @@ void ntSetup(vec2 uv){
  ntCell=ntHash(cell);ntOffA=ntHash2(cell)*7.31;ntOffB=ntOffA;ntW=0.;
  // Chamfered arrises and a slight per-slab tilt: the paving catches grazing light like laid stone.
  vec2 toward=vec2(fc.x<.5?-1.:1.,fc.y<.5?-1.:1.),bev=1.-smoothstep(0.,.035,edge);
- ntBevel=toward*bev*.55+(ntHash2(cell+3.7)-.5)*.05;
+ float detail=1.-smoothstep(.012,.14,length(fwidth(vNtWorld.xz)));
+ ntJoint*=detail;
+ ntBevel=(toward*bev*.48+(ntHash2(cell+3.7)-.5)*.043)*detail;
 #else
  float k=ntNoise(uv*NT_FREQ+vec2(3.7,1.3));float l=k*7.;float f=fract(l);float ia=floor(l);
  ntOffA=sin(vec2(3.,7.)*ia)*vec2(.71,.53)+ia*.37;ntOffB=sin(vec2(3.,7.)*(ia+1.))*vec2(.71,.53)+(ia+1.)*.37;ntW=smoothstep(.25,.75,f);
 #endif
 #ifdef NT_WET
  #ifdef NT_REFLECT
- vec2 field=texture2D(streetMap,vNtWorld.xz/256.+.5).rg;
+ vec2 field=texture2D(streetMap,vNtWorld.xz/672.+.5).rg;
  float pits=(ntNoise(vNtWorld.xz*4.8)-.5)*.045;
  ntWet=mix(weatherFilm.y,weatherFilm.x,smoothstep(.555,.67,field.r+pits))*smoothstep(.65,.97,vNtNormal.y);
  ntPool=field.g*nightLight;
@@ -181,7 +183,7 @@ export function farFacadeTexture(){if(cache.has('far'))return cache.get('far');c
  for(let f=0;f<4;f++){const y=f*128;g.fillStyle='rgba(120,105,85,.35)';g.fillRect(0,y+120,512,8);if(f===1||f===3){g.fillStyle='#2a2a28';g.fillRect(0,y+86,512,4);for(let x=0;x<512;x+=6)g.fillRect(x,y+88,2,26);}
   for(let x=0;x<512;x+=128){const lit=random()<.14;g.fillStyle=lit?'#e9b46c':`rgb(${38+random()*22|0},${42+random()*22|0},${48+random()*24|0})`;g.fillRect(x+40,y+22,48,86);g.fillStyle='rgba(240,232,215,.9)';g.fillRect(x+36,y+18,56,5);g.fillRect(x+36,y+18,5,92);g.fillRect(x+87,y+18,5,92);g.fillStyle='rgba(235,228,212,.7)';g.fillRect(x+62,y+22,3,86);}}
  const t=texture(c,true);cache.set('far',t);return t;}
-export function parkTexture(){if(cache.has('park'))return cache.get('park');const c=canvas(1024,1024),g=c.getContext('2d');g.fillStyle='#55683a';g.fillRect(0,0,1024,1024);for(let i=0;i<3000;i++){g.fillStyle=`hsla(${80+random()*30},${25+random()*20}%,${22+random()*18}%,.35)`;g.beginPath();g.arc(random()*1024,random()*1024,4+random()*20,0,7);g.fill();}g.fillStyle='#cdbf9f';for(let x=0;x<1024;x+=256)g.fillRect(x,0,26,1024);for(let y=0;y<1024;y+=256)g.fillRect(0,y,1024,18);const t=texture(c,true);cache.set('park',t);return t;}
+export function parkTexture(){if(cache.has('park'))return cache.get('park');const c=canvas(1024,1024),g=c.getContext('2d');g.fillStyle='#55683a';g.fillRect(0,0,1024,1024);for(let i=0;i<3000;i++){g.fillStyle=`hsla(${80+random()*30},${25+random()*20}%,${22+random()*18}%,.35)`;g.beginPath();g.arc(random()*1024,random()*1024,4+random()*20,0,7);g.fill();}for(let i=0;i<62000;i++){g.fillStyle=i%2?'#b8b2683c':'#242f1638';g.fillRect(random()*1024,random()*1024,1+2*random(),3+4*random());}const t=texture(c,true);cache.set('park',t);return t;}
 export function addSky(scene){const geo=new THREE.SphereGeometry(350,32,16);const material=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color('#6090ae')},horizon:{value:new THREE.Color('#ead9b7')},sunDirection:{value:new THREE.Vector3(-55,85,40).normalize()}},vertexShader:'varying vec3 vDirection; void main(){vDirection=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',fragmentShader:'varying vec3 vDirection; uniform vec3 top;uniform vec3 horizon;uniform vec3 sunDirection;void main(){vec3 d=normalize(vDirection);float h=pow(max(d.y,0.0),0.45);vec3 c=mix(horizon,top,h);float glow=pow(max(dot(d,sunDirection),0.0),24.0);float disk=smoothstep(0.9995,0.9998,dot(d,sunDirection));c+=vec3(1.0,0.65,0.3)*glow*0.3+vec3(1.0,0.85,0.5)*disk*2.0;gl_FragColor=vec4(c,1.0);}'});scene.add(new THREE.Mesh(geo,material));}
 // Merge static material batches to leave the frame budget for physics and shadows.
 // Meshes already merged by a Builder carry userData.static and are left alone.

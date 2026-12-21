@@ -115,7 +115,7 @@ test("the entire tower and wheels fit in chase view and full boost stays below 4
     cam.updateMatrixWorld();
   }
   frame();
-  assert(new THREE.Vector3(0, 299, -760).project(cam).y < 1);
+  assert(new THREE.Vector3(0, 299, -620.22).project(cam).y < 1);
   assert(new THREE.Vector3(0, 0, 26.58).project(cam).y > -1);
   v.vz = -26;
   for (let i = 0; i < 90; i++) frame(1);
@@ -139,7 +139,7 @@ test("loose objects react along their full length and stay finite after tipping"
     scene = new THREE.Scene(),
     run = buildDynamicProps(scene, obs);
   const v = createVehicle();
-  Object.assign(v, { x: 58, z: -19, y: 0, vz: -11 });
+  Object.assign(v, { x: 58, z: -19, y: -1.25, vz: -11 });
   let hits = 0;
   for (let i = 0; i < 190; i++) {
     v.z += v.vz / 120;
@@ -158,9 +158,9 @@ test("metro line forms a loop with reachable exits, cafe and gallery are shelter
     assert(!shelter(x, z));
     assert(!activity(x, z)?.to);
   }
-  assert.equal(visited.size, 3);
+  assert.equal(visited.size, 6);
   assert.equal(station, stations[0]);
-  assert(activity(120, 27).cafe && activity(-120, 27).tour && shelter(120, 27));
+  assert(activity(31, 35).cafe && activity(-31, 35).tour && shelter(31, 35));
 });
 test("only ordered gates finish the timed circuit and award points once", () => {
   const tour = timeTrial(new THREE.Scene());
@@ -179,8 +179,8 @@ test("only ordered gates finish the timed circuit and award points once", () => 
 });
 
 // Load the actual bind pose without requesting the browser image decoder.
-async function rider() {
-  const raw = readFileSync(new URL("../assets/models/people/rider.glb", import.meta.url));
+async function rider(name = "rider") {
+  const raw = readFileSync(new URL("../assets/models/people/" + name + ".glb", import.meta.url));
   const end = 20 + raw.readUInt32LE(12),
     g = JSON.parse(raw.subarray(20, end));
   g.materials = g.materials.map(({ name }) => ({ name }));
@@ -217,4 +217,96 @@ test("rider cloth deforms and settles, crash animation preserves the skin and fi
   crash.skin.updateMatrixWorld(true);
   crash.skin.traverse((o) => assert(o.matrixWorld.elements.every(Number.isFinite)));
   assert(crash.p.every((p) => p.pos.y >= 0.08 && p.pos.z > -3));
+});
+
+const { actor, armSwing } = await import("../actors.js");
+const { stepVehicle } = await import("../physics.js");
+const { segment, segmentClearance } = await import("../contacts.js");
+const { groundHeight, carriageway, inPool } = await import("../terrain.js");
+const { ringRoad } = await import("../cars.js");
+for (const kind of ["adult", "child", "dog"]) {
+  test(kind + " remains solid from impact through recovery and blocks sustained throttle", () => {
+    const obstacles = [],
+      p = { x: 0, z: 30, yaw: 0, body: new THREE.Group() };
+    const movement = actor(p, obstacles, kind);
+    const v = Object.assign(createVehicle(), { z: 32, vz: -6 });
+    for (let i = 0; i < 240; i++) {
+      stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 120, groundHeight, obstacles);
+      if (i % 2) movement.update(1 / 60);
+      assert(v.z > p.z);
+      assert(p.ob.h >= 0.3 && p.ob.x < 1);
+    }
+    assert.equal(movement.phase, "down");
+    assert(contactAt(p.ob.bx, p.ob.bz, 0.1, p.ob));
+    const side = Object.assign(createVehicle(), { x: 1.75, z: p.ob.bz + 0.02, vx: -7, yaw: -Math.PI / 2 });
+    for (let i = 0; i < 95; i++) stepVehicle(side, { throttle: 1, steer: 0 }, 1 / 120, groundHeight, obstacles);
+    assert(side.x > 0.54);
+    for (let i = 0; i < 280; i++) movement.update(1 / 60);
+    assert.equal(movement.phase, "up");
+    assert(p.ob.h > 0.8);
+  });
+}
+test("real child skeleton has bent arms below the shoulders while running", async () => {
+  for (const id of ["Male_Child_01", "Female_Child_01"]) {
+    const body = await rider(id),
+      correct = armSwing(body);
+    for (const phase of [0.2, 1.5, 3.2]) {
+      assert.equal(correct(phase, 3), 2);
+      body.updateMatrixWorld(true);
+      for (const s of ["L", "R"]) {
+        const joint = (part) =>
+          body.getObjectByName("Bip02_" + s + "_" + part).getWorldPosition(new THREE.Vector3());
+        assert(joint("UpperArm").y > joint("Forearm").y);
+        assert(joint("Forearm").y > joint("Hand").y);
+      }
+    }
+  }
+});
+test("inclined walls and camera rays use the segment rather than the bounding rectangle", () => {
+  const wall = segment({ h: 30 }, -8, -8, 8, 8, 0.12);
+  assert(!contactAt(-5, 5, 0.45, wall));
+  assert(contactAt(-3, -3.3, 0.45, wall));
+  assert.equal(segmentClearance(wall, [-5, 1, 6], [1, 1, -1]), 1);
+  assert(segmentClearance(wall, [-5, 1, 6], [10, 0, -12]) < 0.5);
+});
+test("entire traffic loop is on asphalt, six metro exits are on dry land", () => {
+  const r = ringRoad();
+  for (let i = 0; i < 1000; i++) {
+    const a = r.getPointAt(i / 1000),
+      d = r.getTangentAt(i / 1000);
+    for (const s of [-1, 1]) assert(carriageway(a.x + s * d.z, a.z - s * d.x));
+  }
+  for (const {
+    exit: [x, z],
+  } of stations)
+    assert.equal(groundHeight(x, z), 0);
+  assert(inPool(0, -158) && !inPool(0, -80));
+});
+test("two flights reach the garden and can be ridden in both directions", () => {
+  for (const [x, z, yaw] of [
+    [46, -16, Math.PI],
+    [-46, -55, 0],
+  ]) {
+    const v = Object.assign(createVehicle(), { x, z, yaw, y: groundHeight(x, z) });
+    for (let i = 0; i < 720; i++) stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 120, groundHeight);
+    assert.equal(v.health, 100);
+    assert.equal(v.state, "riding");
+    assert(x > 0 ? v.z < -50 : v.z > -20);
+    assert.equal(v.y, x > 0 ? -13 : -1.25);
+  }
+});
+test("spatial lookup keeps moving actors and both sides of long walls", async () => {
+  const { nearbyObstacles } = await import("../contacts.js");
+  const dynamic = { x: 22, z: 150, w: 0.6, d: 0.6, actor: true };
+  const wall = segment({ h: 2 }, -46, -34, 46, -34, 0.32);
+  const far = { x: 40, z: 190, w: 26, d: 18 };
+  const lookup = nearbyObstacles([dynamic, wall, far]);
+  for (const x of [-47, 0, 47]) {
+    const list = lookup(x, -35);
+    assert(list.includes(wall) && !list.includes(far));
+    dynamic.x = x;
+    dynamic.z = -36;
+    assert(list.includes(dynamic) && list[1].x === x);
+  }
+  assert(lookup(26, 186).includes(far));
 });

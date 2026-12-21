@@ -42,8 +42,14 @@ function leafMaterial(){const m=new THREE.MeshStandardMaterial({map:leafTexture(
  m.customProgramCacheKey=()=>'leaf-v1';m.userData.attributes=['color'];return m;}
 
 // Distant trees: trunk plus a loose shell of large leaf cards, a few hundred vertices each.
-function liteTree(B,mats,x,z,scale,y0){const h0=3.6*scale;B.add(limb(new THREE.CatmullRomCurve3([new THREE.Vector3(0,0,0),new THREE.Vector3(0,h0,0)]),.28*scale,.16*scale,2,6),mats.bark,x,y0,z,0,0,0,1,1,1,true);
- const pos=[],nor=[],uv=[],col=[],q=new THREE.Quaternion(),e=new THREE.Euler(),n=new THREE.Vector3();const cy=h0+3.2*scale;
+function liteTree(B,mats,x,z,scale,y0){const h0=3.85*scale;B.add(limb(new THREE.CatmullRomCurve3([new THREE.Vector3(0,0,0),new THREE.Vector3(0,h0,0)]),.28*scale,.16*scale,2,6),mats.bark,x,y0,z,0,0,0,1,1,1,true);
+ const pos=[],nor=[],uv=[],col=[],q=new THREE.Quaternion(),e=new THREE.Euler(),n=new THREE.Vector3();const cy=h0+2.67*scale;
+ for(let j=0;j<4;j++){
+ const a=j*1.57+rand()*.45
+ const p=new THREE.Vector3(Math.sin(a),0,Math.cos(a)).multiplyScalar(scale)
+ B.add(limb(new THREE.CatmullRomCurve3([new THREE.Vector3(0,h0-.66*scale,0),p.clone().setY(h0+.45*scale),p.clone().multiplyScalar(1.8).setY(h0+2.6*scale)]),.162*scale,.045*scale,3,5),mats.bark,x,y0,z,0,0,0,1,1,1,true)
+ }
+
  for(let i=0;i<42;i++){const a=rand()*Math.PI*2,r=Math.sqrt(rand()),p=new THREE.Vector3(Math.cos(a)*r*3.4*scale,(rand()-.4)*3.6*scale,Math.sin(a)*r*3.4*scale);const out=p.clone().normalize();p.y+=cy;const s=2.6*scale;q.setFromEuler(e.set(rand()*Math.PI,rand()*Math.PI*2,0));const c=rand()<.25?[1.05,.82,.4]:[.7+rand()*.2,.82+rand()*.15,.55];
   for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){const l=new THREE.Vector3(u*s*.5,v*s*.5,0).applyQuaternion(q);pos.push(p.x+l.x,p.y+l.y,p.z+l.z);n.set(0,0,1).applyQuaternion(q).lerp(out,.8).normalize();nor.push(n.x,n.y,n.z);uv.push((u+1)/2,(v+1)/2);col.push(...c);}}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));B.add(g,mats.leaves,x,y0,z,0,0,0,1,1,1,true);}
@@ -72,6 +78,6 @@ export function plantTrees(scene,spots,obstacles){const B=new Builder(),ez=[];
  const grate=new THREE.MeshStandardMaterial({color:'#262826',roughness:.5,metalness:.6,alphaMap:decalTexture('grate'),alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});grate.userData.castShadow=false;
  const litter=new THREE.MeshStandardMaterial({map:decalTexture('leaves'),transparent:true,depthWrite:false,roughness:.85,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});litter.userData.castShadow=false;litter.userData.ground=true;grate.userData.ground=true;
  const mats={bark,leaves};
- for(const s of spots){if(s.lite){liteTree(B,mats,s.x,s.z,s.scale??1,s.y??0);continue;}ez.push(s);if(s.y)continue;if(s.grate)B.add(new THREE.PlaneGeometry(1.9,1.9),grate,s.x,.008,s.z,-Math.PI/2,0,0);for(let i=0;i<3;i++){const r=1+rand()*3.5,a=rand()*7;B.add(new THREE.PlaneGeometry(1,1),litter,s.x+Math.cos(a)*r,.01,s.z+Math.sin(a)*r,-Math.PI/2,0,rand()*7,2+rand()*2.5,2+rand()*2.5,1);}
-  if(obstacles&&!s.y)obstacles.push({x:s.x,z:s.z,w:.7,d:.7,h:5,label:'Tree impact'});}
+ for(const s of spots){if(s.local)obstacles.push({x:s.x,z:s.z,w:.65,d:.65,h:s.y+5,radius:.31,label:"Platane"});if(s.lite){liteTree(B,mats,s.x,s.z,s.scale??1,s.y??0);continue;}ez.push(s);if(s.y)continue;if(s.grate)B.add(new THREE.PlaneGeometry(1.9,1.9),grate,s.x,.008,s.z,-Math.PI/2,0,0);for(let i=0;i<3;i++){const r=1+rand()*3.5,a=rand()*7;B.add(new THREE.PlaneGeometry(1,1),litter,s.x+Math.cos(a)*r,.01,s.z+Math.sin(a)*r,-Math.PI/2,0,rand()*7,2+rand()*2.5,2+rand()*2.5,1);}
+  if(obstacles&&!s.y&&!s.local)obstacles.push({x:s.x,z:s.z,w:.7,d:.7,h:5,label:'Tree impact'});}
  ezForest(scene,ez);return B.build(scene);}

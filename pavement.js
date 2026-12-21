@@ -1,9 +1,9 @@
-// One 25 cm grid for tyres, spray and the wetness shader. The second channel
+// One ground grid for tyres, spray and the wetness shader. The second channel
 // holds the stationary lanterns' falloff, even outside the dynamic light budget.
 import * as THREE from "./vendor/three.module.js";
 
 const N = 1024,
-  SIZE = 256,
+  SIZE = 672,
   SCALE = N / SIZE;
 const pixels = new Uint8Array(N * N * 2);
 const map = new THREE.DataTexture(pixels, N, N, THREE.RGFormat);
@@ -27,8 +27,8 @@ function noise(x, z) {
 }
 for (let j = 0; j < N; j++)
   for (let i = 0; i < N; i++) {
-    const x = (i + 0.5) / SCALE - 128,
-      z = (j + 0.5) / SCALE - 128;
+    const x = (i + 0.5) / SCALE - SIZE / 2,
+      z = (j + 0.5) / SCALE - SIZE / 2;
     const u = x + 3.1,
       v = z - 12;
     const basin =
@@ -36,15 +36,14 @@ for (let j = 0; j < N; j++)
       0.25 * noise(u * 0.32, v * 0.42) +
       0.14 * noise(u * 0.84, v * 0.92) +
       0.07 * hash(i, j);
-    const gutter = Math.abs(Math.abs(z) - 72);
-    const low = gutter > 6.85 && gutter < 7.5 ? 0.14 : gutter < 7 ? 0.045 : 0;
+    const low = 0;
     pixels[2 * (i + j * N)] = Math.round(255 * clamp(basin + low));
   }
 export function bakeLights(lamps) {
   for (let i = 1; i < pixels.length; i += 2) pixels[i] = 0;
   for (const { x, z, r = 11, power = 1 } of lamps) {
-    const u = (x + 128) * SCALE - 0.5,
-      v = (z + 128) * SCALE - 0.5,
+    const u = (x + SIZE / 2) * SCALE - 0.5,
+      v = (z + SIZE / 2) * SCALE - 0.5,
       rad = r * SCALE;
     for (let j = Math.max(0, Math.ceil(v - rad)); j < Math.min(N, v + rad); j++)
       for (let i = Math.max(0, Math.ceil(u - rad)); i < Math.min(N, u + rad); i++) {
@@ -73,8 +72,8 @@ export function surfaceAt(x, z, basin, ground, feature) {
     az = Math.abs(z);
   if (basin) return { grip: 0.62, rolling: 1.05, wet: 1, rough: 0.12 };
   if (feature > ground + 0.015 && feature > 0) return { grip: 1, rolling: 0, wet: 0, rough: 0.08 };
-  if (ax > 60 && ax < 80.5 && az < 64.2) return { grip: 0.74, rolling: 0.45, wet: 0, rough: 0.8 };
-  const cobble = (az > 64.5 && az < 65.1) || (az > 78.9 && az < 79.5);
+  if (ax > 50 && z < -50) return { grip: 0.74, rolling: 0.45, wet: 0, rough: 0.8 };
+  const cobble = ground === -0.13;
   const wet = wetness(x, z);
   return {
     grip: (cobble ? 0.88 : 1) * (1 - 0.24 * wet - 0.31 * pavement.weatherFilm.value.z),

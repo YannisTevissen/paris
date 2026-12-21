@@ -1,6 +1,6 @@
 import * as THREE from "./vendor/three.module.js";
 import { bakeLights, pavement } from "./pavement.js";
-import { groundHeight } from "./street.js";
+import { groundHeight } from "./terrain.js";
 
 // Additive glare sits at each glass enclosure, depth-tested against intervening
 // architecture. The core, scattering halo and outer glow share a single draw.
@@ -46,16 +46,9 @@ export function streetLights(scene, lamps) {
   const sources = lamps.map(({ x, z }) => ({ x, z, y: 3.78 + groundHeight(x, z) }));
   const glow = halos(sources);
   scene.add(glow);
-  // Warm light from the carousel, café stall and terraces. Distant lamps still
-  // light the pavement when no point-light slot is assigned to them.
-  sources.push(
-    { x: -30, z: 53.4, y: 2.1, r: 6, power: 0.6 },
-    { x: 30, z: 2, y: 3, r: 14, power: 1 },
-    { x: -35, z: 4, y: 1.75, r: 7, color: 0x79d9ff, power: 0.3 }
-  );
-  for (const x of [-18, -11, 28, 33]) sources.push({ x, y: 2.9, z: 82, r: 8, power: 0.6 });
-  for(const side of [-1,1]) for(const z of [-28,27]) {
-    sources.push({x:side*120,y:3.26,z,r:7,power:.88,color:z<0?0xe4f6ff:0xffc383});
+  for(const s of [-1,1]) {
+    sources.push({x:s*31,y:3.26,z:35,r:7,power:.88,color:s<0?0xe4f6ff:0xffc383})
+    for(const z of [18.8,29.5,40.3,51.1])sources.push({x:s*22,y:2.28,z,r:5,power:.42})
   }
   bakeLights(sources);
   const slots = Array.from({ length: 6 }, () => {

@@ -5,7 +5,7 @@ import { createVehicle, stepVehicle } from "../physics.js";
 import { rotateWheels } from "../effects.js";
 import { wetness, surfaceAt, bakeLights, pavement } from "../pavement.js";
 import { streetLights, ridingLights } from "../lighting.js";
-import { roadHeight } from "../street.js";
+import { groundHeight } from "../terrain.js";
 import { applyClouds, cloudUniform } from "../atmosphere.js";
 
 const dt = 1 / 120,
@@ -65,7 +65,7 @@ test("banked terrain rolls the chassis and a downhill landing reduces impact", (
   };
   assert(impact(0.2) < impact(0));
   assert(impact(0) < impact(-0.2));
-  assert(roadHeight(0, 72) < 0);
+  assert(groundHeight(0, 96) < 0);
 });
 test("kerbs do not inject launch speed, ramp exits conserve energy", () => {
   const s = Object.assign(createVehicle(), { z: 1, vz: -7 });

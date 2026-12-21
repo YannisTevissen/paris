@@ -1,7 +1,9 @@
+import {map} from './geodata.js';
+import {segment} from './contacts.js';
 import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
 import {surface,railingTexture} from './materials.js';
-import {groundHeight} from './street.js';
+import {groundHeight} from './terrain.js';
 import {placeModel} from './models.js';
 let MODELS={};
 // Paris street furniture: cast-iron lamps, bollards, benches, a Wallace fountain,
@@ -26,10 +28,10 @@ function posterTexture(){const c=document.createElement('canvas');c.width=1024;c
 
 // Lamp positions, so the night lighting can put real light pools under the nearest ones.
 export const LAMPS=[];
-function lamp(B,M,x,z,obstacles,ry=0){LAMPS.push({x,z});if(placeModel(B,MODELS.street_lamp_01,x,groundHeight(x,z),z,ry+Math.PI/4,1.15)){obstacles.push({x,z,w:.5,d:.5,radius:.25,h:4.5,label:'Lamp post impact'});return;}B.add(LAMP,M.iron,x,0,z);B.push(x,3.62,z,ry);
+function lamp(B,M,x,z,obstacles,ry=0){LAMPS.push({x,z});if(placeModel(B,MODELS.street_lamp_01,x,groundHeight(x,z),z,ry+Math.PI/4,1.15)){obstacles.push({x,z,w:.5,d:.5,radius:.25,h:4.5+groundHeight(x,z),label:'Lamp post impact'});return;}B.add(LAMP,M.iron,x,groundHeight(x,z),z);B.push(x,groundHeight(x,z)+3.62,z,ry);
  const lo=.13,hi=.26,y0=.1,y1=.72;for(let k=0;k<4;k++){const a=k*Math.PI/2+Math.PI/4;const c=(r,y)=>[Math.cos(a)*r*Math.SQRT2,y,Math.sin(a)*r*Math.SQRT2];const d=(r,y)=>[Math.cos(a+Math.PI/2)*r*Math.SQRT2,y,Math.sin(a+Math.PI/2)*r*Math.SQRT2];B.quad(M.lantern,c(lo,y0),d(lo,y0),d(hi,y1),c(hi,y1));B.box(.025,.64,.025,M.iron,Math.cos(a)*((lo+hi)/2)*Math.SQRT2,.41,Math.sin(a)*((lo+hi)/2)*Math.SQRT2,0,0,0);}
  B.add(lathe([[0,0],[.15,0],[.15,.1],[0,.1]],4),M.iron,0,0,0,0,Math.PI/4);B.add(lathe([[0,0],[.36,0],[.36,.04],[.2,.16],[.06,.3],[0,.33]],4),M.iron,0,y1,0,0,Math.PI/4);B.add(FINIAL,M.iron,0,y1+.3,0);B.pop();
- obstacles.push({x,z,w:.5,d:.5,radius:.25,h:4.5,label:'Lamp post impact'});}
+ obstacles.push({x,z,w:.5,d:.5,radius:.25,h:4.5+groundHeight(x,z),label:'Lamp post impact'});}
 function bench(B,M,x,z,ry,obstacles){B.push(x,0,z,ry);for(const s of [-.85,.85]){B.box(.07,.42,.5,M.iron,s,.21,0);B.box(.07,.06,.62,M.iron,s,.44,.02);B.box(.07,.5,.06,M.iron,s,.72,-.27,0,-.18);}
  for(let i=0;i<4;i++)B.box(1.95,.035,.1,M.slats,0,.47,.22-i*.13);for(let i=0;i<3;i++)B.box(1.95,.1,.035,M.slats,0,.62+i*.14,-.3-i*.025,0,-.18);B.pop();
  obstacles.push({x,z,w:Math.abs(Math.cos(ry))*2+Math.abs(Math.sin(ry))*.8,d:Math.abs(Math.sin(ry))*2+Math.abs(Math.cos(ry))*.8,h:1,label:'Bench impact'});}
@@ -66,7 +68,8 @@ function metro(B,M,x,z,obstacles){B.push(x,0,z);const L=5.6,Wd=2.4;B.add(new THR
 function metroSignTexture(){const c=document.createElement('canvas');c.width=512;c.height=192;const g=c.getContext('2d');g.fillStyle='#e8d98a';g.fillRect(0,0,512,192);g.strokeStyle='#2c3f2a';g.lineWidth=10;g.strokeRect(6,6,500,180);g.fillStyle='#2c3f2a';g.font='italic 700 54px "Didot","Georgia",serif';g.textAlign='center';g.textBaseline='middle';g.save();g.translate(256,98);g.scale(.88,1.25);g.fillText('METROPOLITAIN',0,0);g.restore();const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;}
 function stairTexture(){const c=document.createElement('canvas');c.width=64;c.height=256;const g=c.getContext('2d');const grd=g.createLinearGradient(0,0,0,256);grd.addColorStop(0,'#2a2a28');grd.addColorStop(1,'#030303');g.fillStyle=grd;g.fillRect(0,0,64,256);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;}
 
-export function furnish(scene,obstacles,models={}){MODELS=models;const M=materials(),B=new Builder();
+export function furnish(scene,obstacles,models={},rails=[]){
+ MODELS=models;const M=materials(),B=new Builder()
  Object.assign(M,{pole:new THREE.MeshStandardMaterial({color:'#3e4744',roughness:.45,metalness:.5}),signalBox:new THREE.MeshStandardMaterial({color:'#141515',roughness:.5,metalness:.3}),lampOff:new THREE.MeshStandardMaterial({color:'#1c1d1c',roughness:.2}),
   red:new THREE.MeshStandardMaterial({color:'#400',emissive:'#ff2410',emissiveIntensity:3}),amber:new THREE.MeshStandardMaterial({color:'#430',emissive:'#ffa020',emissiveIntensity:3}),green:new THREE.MeshStandardMaterial({color:'#032',emissive:'#20ff9a',emissiveIntensity:2.6}),
   walkRed:new THREE.MeshStandardMaterial({color:'#300',emissive:'#ff2a10',emissiveIntensity:2}),walkGreen:new THREE.MeshStandardMaterial({color:'#020',emissive:'#30ff80',emissiveIntensity:2}),
@@ -74,30 +77,28 @@ export function furnish(scene,obstacles,models={}){MODELS=models;const M=materia
   metroLamp:new THREE.MeshStandardMaterial({color:'#802010',emissive:'#ff5a20',emissiveIntensity:2.2,roughness:.3}),metroSign:new THREE.MeshStandardMaterial({map:metroSignTexture(),roughness:.35}),
   well:new THREE.MeshStandardMaterial({map:stairTexture(),roughness:.9,polygonOffset:true,polygonOffsetFactor:-2}),step:new THREE.MeshStandardMaterial({color:'#8f8a80',roughness:.8})});
  [M.red,M.amber,M.green,M.walkRed,M.walkGreen,M.metroLamp].forEach(m=>m.userData.castShadow=false);M.well.userData.ground=true;
- // Signals at each zebra crossing: one per kerb, heads facing oncoming traffic, cars on green.
- for(const s of [-1,1])for(const cx of [-66,0,66]){if(s<0&&cx===0)continue;for(const [kz,face] of [[s*64.35,s>0?Math.PI/2:-Math.PI/2],[s*79.65,s>0?-Math.PI/2:Math.PI/2]]){// Right-hand traffic: each head sits upstream of the crossing; walk signals face across the road.
-  const sx=cx+(face>0?2.6:-2.6);signal(B,M,sx,kz,face,(kz>0)===(Math.abs(kz)<70)?0:Math.PI,true);obstacles.push({x:sx,z:kz,w:.25,d:.25,h:3.4,label:'Traffic light impact'});}}
- metro(B,M,-12,58.4,obstacles);
- for(const side of [-1,1]) {
-  for(const z of [-55,-40,-15,14,39,55])lamp(B,M,side*105.3,z,obstacles);
-  for(const z of [-28,27])lamp(B,M,side*114,z+5.6,obstacles);
+
+ for (const s of [-1,1]) {
+ for (const [x,z,a] of [[27,76.8,Math.PI/2],[33,109,Math.PI/2],[40,130,Math.PI],[67,133,0]]) {
+   signal(B,M,s*x,z,a,s*Math.PI/2,true)
+   obstacles.push({x:s*x,z,w:.26,d:.26,radius:.13,h:3.4,label:'Feu'})
  }
- for(const s of [-1,1]){for(let z=-54;z<=54;z+=18)lamp(B,M,s*71.5,z,obstacles);for(let x=-120;x<=120;x+=24){if(s<0&&Math.abs(x)<30)continue;if([-66,0,66].some(c=>Math.abs(x-c)<4))continue;lamp(B,M,x,s*83.6,obstacles);}
-  // No lamp posts in front of the zebra crossings.
-  for(let x=-48;x<=48;x+=24){if([-66,0,66].some(c=>Math.abs(x-c)<4))continue;lamp(B,M,x,s*63.4,obstacles);}
-  for(let z=-45;z<=45;z+=18)bench(B,M,s*62.6,z,s>0?-Math.PI/2:Math.PI/2,obstacles);
-  for(let z=-45;z<=45;z+=36)bin(B,M,s*62.4,z+2.5);
-  // Bollards keep the outer pavements, with gaps at crossings and doors.
-  for(let x=-125;x<=125;x+=1.75){if([-66,0,66].some(c=>Math.abs(x-c)<2.6))continue;if(s<0&&Math.abs(x)<29)continue;B.add(BOLLARD,M.brown,x,0,s*80.15);obstacles.push({x,z:s*80.15,w:.16,d:.16,radius:.08,h:.95,label:'Bollard impact'});}}
- for(let x=-22;x<=22;x+=11)lamp(B,M,x,-102.6,obstacles);
- // Lamps across the middle of the square, beside the walking routes so the paths are lit at night:
- // a ring of four round the fountain, the two central walks, the north walk and a pair by the start.
- // Each spot keeps clear of the ramps, the kids' pitch, the café and the line ahead of the spawn.
- for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]])lamp(B,M,-35+dx*6.6,4+dz*6.6,obstacles);
- for(const z of [-10,4,18,32])lamp(B,M,-24.5,z,obstacles);
- for(const z of [-10,4,18,50])lamp(B,M,24.5,z,obstacles);
- for(const x of [-36,-20,-4,12])lamp(B,M,x,-49.6,obstacles);
- for(const x of [-9,9])for(const z of [26,10,-10,-28])lamp(B,M,x,z,obstacles);
- wallace(B,M,-71.5,9,obstacles);morris(B,M,71.5,-27,obstacles);
- terrace(B,M,-20,-9,82.9,obstacles);terrace(B,M,26,34,82.9,obstacles);
- return B.build(scene);}
+ }
+ LAMPS.length=0
+ for(const [ref,x,z] of map.metro)metro(B,M,x-2.8,z,obstacles)
+ for(const [x,z] of map.benches){
+ const yaw=Math.atan2(-x,116-z),u=.85*Math.cos(yaw),v=-.85*Math.sin(yaw)
+ bench(B,M,x,z,yaw,obstacles)
+ const o=obstacles.at(-1),id="bench"+rails.length
+ segment(o,x-u,z-v,x+u,z+v,.36);o.railId=id
+ rails.push({id,ax:o.ax,az:o.az,bx:o.bx,bz:o.bz,height:.99})
+ }
+ for(const s of [-1,1]){
+ for(const z of [14.3,24.3,45.9,55.8])lamp(B,M,s*20.8,z,obstacles)
+ for(const x of [9,31,54,77])lamp(B,M,s*x,72,obstacles)
+ for(const [x,z] of [[30,112],[18,148],[62,119],[57,157],[10,202],[11,240],[11,278],[33,-15],[53,-56],[45,-82],[45,-104],[34,-132],[34,-165],[34,-199]])lamp(B,M,s*x,z,obstacles)
+ morris(B,M,s*26,68,obstacles)
+ wallace(B,M,s*14,139,obstacles)
+ }
+ B.build(scene)
+}

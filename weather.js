@@ -1,3 +1,4 @@
+import {groundHeight} from "./terrain.js";
 import * as THREE from "./vendor/three.module.js";
 import { pavement } from "./pavement.js";
 
@@ -88,7 +89,7 @@ function particles(scene, snow) {
         32
       ));
       const z = (buffer[i + 2] = wrap(buffer[i + 2] + dt * vz, cam.z - 16, 32));
-      let y = wrap(buffer[i + 1] - dt * rate, Math.max(0.09, cam.y - 7), 15);
+      let y = wrap(buffer[i + 1] - dt * rate, Math.max(groundHeight(x,z)+.06, cam.y - 7), 15);
       if (y < 5.4 && shelter(x, z)) y += 10;
       buffer[i + 1] = y;
       if (!snow) {

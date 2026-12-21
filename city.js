@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
 import {surface,zincMaps,railingTexture,signAtlas,stripeAtlas,decalTexture,farFacadeTexture,parkTexture,latticeTexture,SHOPS} from './materials.js';
 import {glassMaterial,roomAttributes} from './glass.js';
-import {buildStreets,groundHeight,buildEsplanade} from './street.js';
+import {buildTrocadero} from './trocadero.js';
 // Trocadéro-style square: stone esplanade, gravel promenades, avenues, continuous Haussmann
 // street walls, and a terrace that opens onto the river valley and a full-scale tower.
 let seed=20261017;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
@@ -36,7 +36,7 @@ function materials(){
  const signs=new THREE.MeshStandardMaterial({map:signAtlas().texture,roughness:.42});const plaques=plaqueTexture();const plaque=new THREE.MeshPhysicalMaterial({map:plaques.texture,roughness:.12,clearcoat:1});plaque.userData.rows=plaques.rows;
  const awning=new THREE.MeshStandardMaterial({map:stripeAtlas(),roughness:.85,side:THREE.DoubleSide});
  const terracotta=new THREE.MeshStandardMaterial({color:'#a65a3c',roughness:.85});
- const esplanade=surface('concrete',[1,1],{tileSize:2.6,macro:.12,grime:.7,wet:.18,reflect:true,noTile:false});esplanade.color.setRGB(1.32,1.2,1.02);
+ const esplanade=surface('concrete',[1,1],{tileSize:2.6,macro:.09,grime:.5,wet:.18,reflect:true,slabs:[2.52,1.26],joint:.013,slabTint:.095});esplanade.color.setRGB(1.32,1.2,1.02);
  const asphalt=surface('asphalt',[1,1],{tileSize:3.2,macro:.25,wet:.38,reflect:true});
  const sidewalk=surface('asphalt',[1,1],{tileSize:2.2,macro:.3,wet:.2,reflect:true});sidewalk.color.set('#c5c2ba');
  const cobble=surface('cobble',[1,1],{wet:.6,reflect:true});
@@ -49,30 +49,6 @@ function materials(){
  // Ground-level surfaces stay out of the mirrored render.
  [esplanade,asphalt,sidewalk,cobble,granite,gravel,paint,stains,manhole,drain].forEach(m=>m.userData.ground=true);
  return {plaque,stone,trim,plaster,chimney,slate,zinc,iron,railing,frame,paints,doors,brass,enamel,signs,awning,terracotta,esplanade,asphalt,sidewalk,cobble,granite,gravel,paint,stains,manhole,drain,glass:glassMaterial()};
-}
-
-// Ground surfaces all sit at y=0, split into non-overlapping strips.
-function ground(B,M){
- const P=(m,x0,x1,z0,z1,y=0)=>B.add(new THREE.PlaneGeometry(1,1),m,(x0+x1)/2,y,(z0+z1)/2,-Math.PI/2,0,0,x1-x0,z1-z0,1);
- buildEsplanade(B,M.esplanade);
- for(const s of [-1,1]){const xs=[s*60,s*80.5].sort((a,b)=>a-b);P(M.gravel,xs[0],xs[1],-64.2,64.2);const cs=[s*80.5,s*80.8].sort((a,b)=>a-b);P(M.granite,cs[0],cs[1],-64.2,64.2,.002);const ws=[s*80.8,s*84].sort((a,b)=>a-b);P(M.sidewalk,ws[0],ws[1],-64.2,64.2);
-  const z=v=>s*v;const zr=(a,b)=>[z(a),z(b)].sort((p,q)=>p-q);
-    if(s>0)P(M.sidewalk,-127,127,79.8,85);else{P(M.sidewalk,-127,-28,-85,-79.8);P(M.sidewalk,28,127,-85,-79.8);}
-  const ex=[s*84,s*127].sort((a,b)=>a-b);P(M.sidewalk,ex[0],ex[1],-64.2,64.2);}
- {// Terrace paving shares the square's stone material, so it carries the same colour and UV attributes.
-  const g=new THREE.PlaneGeometry(56,24.2,8,4).rotateX(-Math.PI/2).translate(0,0,-91.9),p=g.attributes.position,c=[],u=[];for(let i=0;i<p.count;i++){c.push(.95,.94,.92);u.push(p.getX(i)/2.6,p.getZ(i)/2.6);}
-  g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));B.add(g,M.esplanade,0,0,0,0,0,0,1,1,1,true);}
- buildStreets(B,M);
- // Road paint: centre dashes, zebra crossings, gutter drains, manholes and old stains.
- // Decals follow the road camber and the gutters.
- const D=(m,x,z,w,d,ry=0,u=1,v=1)=>{const g=B.add(plane(w,d,0,u,0,v,Math.ceil(w/.6),Math.ceil(d/.6)),m,x,0,z,-Math.PI/2,0,ry,1,1,1,true);const p=g.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,groundHeight(p.getX(i),p.getZ(i))+.006);return g;};
- for(const s of [-1,1]){for(let x=-124;x<124;x+=13)if(Math.abs(x)>8||s>0)D(M.paint,x,s*72,3,.14,0,1.5,.07);
-  for(const cx of [-66,0,66])for(let z=66;z<78.5;z+=1.05)D(M.paint,cx,s*z,4,.5,0,2,.25);
-  for(let x=-120;x<124;x+=21){D(M.drain,x,s*64.8,.95,.42);D(M.drain,x+9,s*79.2,.95,.42);}
-  for(let i=0;i<14;i++)D(M.stains,-120+rand()*240,s*(66+rand()*12),2+rand()*3,2+rand()*3,rand()*3);
-  for(let i=0;i<5;i++)D(M.manhole,-110+rand()*220,s*(67+rand()*10),.8,.8,rand()*6);}
- for(const [x,z] of [[-40,-30],[38,-8],[-8,46],[24,52],[-52,8],[52,-50],[-24,-58]])D(M.manhole,x,z,.8,.8,rand()*6);
- for(let i=0;i<10;i++)D(M.stains,-55+rand()*110,-58+rand()*116,1.5+rand()*2.5,1.5+rand()*2.5,rand()*3);
 }
 
 function spec(W,opts={}){const floors=opts.floors??(rand()<.4?6:5);const heights=[4.35+rand()*.35,3.55,3.25,3.05,3,2.9,2.8].slice(0,floors+1);const levels=[0];for(let i=0;i<heights.length;i++)levels.push(levels[i]+heights[i]);const top=levels[levels.length-1];
@@ -118,67 +94,6 @@ function facade(B,M,W,S,kind){const n=Math.max(2,Math.round(W/3.05)),bw=W/n,hole
  for(let x=-W/2+.4;x<W/2-.2;x+=.6)B.span(x-.07,x+.07,S.top+.18,S.top+.3,0,.27,M.trim);
 }
 
-function roof(B,M,W,D,S,opts){const yc=S.cornice,zf=D/2-.55,zb=-D/2+(opts.rear?.55:.15),bh=3.15,run=1.05,rh=4.4;const brisis=S.roof==='slate'?M.slate:M.zinc;
- const F=[[-W/2,yc,zf],[W/2,yc,zf],[W/2,yc+bh,zf-run],[-W/2,yc+bh,zf-run]],T=[[-W/2,yc+bh,zf-run],[W/2,yc+bh,zf-run],[W/2,yc+rh,0],[-W/2,yc+rh,0]];
- const Bk=[[W/2,yc,zb],[-W/2,yc,zb],[-W/2,yc+bh,zb+run],[W/2,yc+bh,zb+run]],Tb=[[W/2,yc+bh,zb+run],[-W/2,yc+bh,zb+run],[-W/2,yc+rh,0],[W/2,yc+rh,0]];
- B.quad(brisis,...F,4);B.quad(M.zinc,...T,4);B.quad(brisis,...Bk,4);B.quad(M.zinc,...Tb,4);
- for(const s of [-1,1])face(B,M.plaster,[[s*W/2,yc,zf],[s*W/2,yc+bh,zf-run],[s*W/2,yc+rh,0],[s*W/2,yc+bh,zb+run],[s*W/2,yc,zb]],[s,0,0]);
- B.span(-W/2,W/2,yc+rh-.06,yc+rh+.1,-.12,.12,M.zinc);B.span(-W/2,W/2,yc-.05,yc+.12,zf-.1,zf+.6,M.zinc);
- // Dormers through the steep slope, with their own glazing and zinc caps.
- const n=Math.max(2,Math.round(W/3.05)),bw=W/n;for(let b=0;b<n;b++){if(b%S.dormerEvery)continue;const cx=-W/2+(b+.5)*bw,y0=yc+.35,y1=yc+2.25,zfr=zf-.18,w=.62;
-  B.span(cx-w-.16,cx-w,y0-.1,y1,zfr-1.1,zfr,M.trim);B.span(cx+w,cx+w+.16,y0-.1,y1,zfr-1.1,zfr,M.trim);B.span(cx-w-.2,cx+w+.2,y0-.22,y0,zfr-1.1,zfr+.05,M.trim);
-  const g=plane(w*2,y1-y0);roomAttributes(g,[S.seed+b*7.7+900,w*2+1.6,2.6,2],[.8,.25,w*2,y1-y0]);B.add(g,M.glass,cx,(y0+y1)/2,zfr-.16,0,0,0,1,1,1,true);B.span(cx-.03,cx+.03,y0,y1,zfr-.17,zfr-.12,M.frame);B.span(cx-w,cx+w,y0+(y1-y0)*.62-.03,y0+(y1-y0)*.62+.03,zfr-.17,zfr-.12,M.frame);
-  const yt=y1+.62,ze=zfr-1.25;face(B,M.zinc,[[cx-w-.3,y1,zfr+.08],[cx,yt,zfr+.08],[cx,yt,ze],[cx-w-.3,y1,ze]],[-1,1,0]);face(B,M.zinc,[[cx+w+.3,y1,zfr+.08],[cx+w+.3,y1,ze],[cx,yt,ze],[cx,yt,zfr+.08]],[1,1,0]);face(B,M.trim,[[cx-w-.2,y1,zfr+.02],[cx+w+.2,y1,zfr+.02],[cx,yt-.05,zfr+.02]],[0,0,1]);}
- // Chimney stacks on the party walls, crowned with terracotta pots.
- for(const s of [-1,1]){if(opts.noChimney===s)continue;for(const zc of [-D*.18,D*.2]){if(rand()<.25)continue;const x=s*(W/2-.45),top=yc+rh+1.4+rand()*.8;B.span(x-.38,x+.38,yc+2.4,top,zc-1.1,zc+1.1,M.chimney);B.span(x-.45,x+.45,top,top+.14,zc-1.18,zc+1.18,M.trim);const pots=3+Math.floor(rand()*4);for(let i=0;i<pots;i++){const pz=zc-.85+i*(1.7/(pots-1||1));B.cyl(.085,.11,.5+rand()*.2,M.terracotta,x,top+.4,pz,8);}}}
-}
-
-function building(B,M,obstacles,{x,z,ry,W,D,sides={},rear=false,drop=0,floors}){const S=spec(W,{stone:pick(M.stone),paint:pick(M.paints),door:pick(M.doors),floors});B.push(x,0,z,ry);
- const left=!!sides.left,right=!!sides.right;
- B.span(-W/2+(left?WALL+.02:.01),W/2-(right?WALL+.02:.01),-drop,S.cornice+.02,-D/2+(rear?WALL+.02:.01),D/2-WALL-.02,M.plaster);
- B.push(0,0,D/2);facade(B,M,W,S,'front');
- // Street-name plaque on the solid corner pier of corner buildings.
- for(const [on,sx] of [[left,-1],[right,1]]){if(!on)continue;const row=plaqueIndex++%M.plaque.userData.rows,rows=M.plaque.userData.rows;B.add(plane(.7,.29,0,1,1-(row+1)/rows,1-row/rows),M.plaque,sx*(W/2-.43),S.heights[0]+1.35,.035,0,0,0,1,1,1,true);B.span(sx*(W/2-.43)-.37,sx*(W/2-.43)+.37,S.heights[0]+1.19,S.heights[0]+1.51,0,.03,M.iron);}
- B.pop();
- const sideW=D-WALL-(rear?WALL:0),sideZ=(rear?0:-WALL/2)-0;
- if(left){B.push(-W/2,0,sideZ-(rear?0:0),-Math.PI/2);facade(B,M,sideW,S,'side');B.pop();}
- if(right){B.push(W/2,0,sideZ,Math.PI/2);facade(B,M,sideW,S,'side');B.pop();}
- if(rear){B.push(0,0,-D/2,Math.PI);facade(B,M,W,{...S,shops:false},'rear');B.pop();}
- roof(B,M,W,D,S,{rear,noChimney:left?-1:right?1:0});B.pop();
- const turned=Math.abs(Math.sin(ry))>.5;obstacles.push({x,z,w:(turned?D:W)+.4,d:(turned?W:D)+.4,h:S.cornice+5,label:'Building impact'});return S;}
-
-function streetWalls(B,M,obstacles){
- const row=(from,to,zc,ry,extra={})=>{let x=from;const out=[];while(to-x>9){let W=14+rand()*7;if(to-x-W<12)W=to-x;out.push([x+W/2,W]);x+=W;}return out.map(([cx,W],i)=>building(B,M,obstacles,{x:cx,z:zc,ry,W,D:15,...(typeof extra==='function'?extra(i,out.length,cx):extra)}));};
- // North row (facing the square) leaves an opening for the view; buildings rise from the valley floor.
- row(-127,-28,-92.5,0,(i,n)=>({drop:28,sides:i===n-1?{right:true}:{},rear:i>=n-2}));
- row(28,127,-92.5,0,(i)=>({drop:28,sides:i===0?{left:true}:{},rear:i<=1}));
- row(-127,127,92.5,Math.PI);
- // Open both long facades. Vary setbacks, heights and exposed party walls.
- for(const s of [-1,1]){
-  const ry=-s*Math.PI/2;
-  for(const [a,b,depth,levels] of [[-64.2,-35,17,4],[-21,20,19,6],[34,64.2,16,5]]) {
-   const mid=(a+b)*.5+s*1.25;
-   for(const [lo,hi,first] of [[a,mid,true],[mid,b,false]]) {
-    const left=s>0?first:!first;
-    building(B,M,obstacles,{x:s*(84+depth*.5),z:(lo+hi)*.5,ry,W:hi-lo,D:depth,
-      floors:first?levels:levels-1,sides:{left,right:!left},rear:true});
-   }
-  }
-  // The new alleys look out onto a second row behind the low pavilions.
-  for(let i=0;i<6;i++)building(B,M,obstacles,{x:s*134,z:-47.5+19*i,ry,W:19,D:14,floors:3+(i+(s>0?0:1))%4});
- }
- for(const s of [-1,1])for(const zs of [-1,1])building(B,M,obstacles,{x:s*136.5,z:zs*75,ry:-s*Math.PI/2,W:36,D:19,floors:5});
-}
-
-// Terrace edge: stone balustrade, retaining walls and the drop to the river valley.
-function terrace(B,M,obstacles){const prof=[[0,0],[.11,0],[.11,.06],[.07,.1],[.06,.2],[.1,.32],[.12,.42],[.08,.55],[.05,.62],[.07,.66],[.1,.7],[0,.7]].map(([x,y])=>new THREE.Vector2(x,y));const baluster=new THREE.LatheGeometry(prof,10);
- for(let x=-27.6;x<=27.6;x+=.27){if(Math.abs(((x+27.6)%4.6))<.3)continue;B.add(baluster,M.trim,x,.18,-104.1);}
- B.span(-28,28,0,.18,-104.45,-103.75,M.trim);B.span(-28.1,28.1,.88,1.04,-104.5,-103.7,M.trim);for(let x=-27.6;x<=27.7;x+=4.6)B.span(x-.22,x+.22,0,1.1,-104.5,-103.7,M.trim);
- B.span(-28.6,28.6,-28,0,-105.4,-104.45,M.stone[1]);for(const s of [-1,1])B.span(s*28-.5,s*28+.5,-28,1.1,-104.45,-97.4,M.trim);
- obstacles.push({x:0,z:-104.1,w:56.4,d:.8,h:40,label:'Balustrade impact'});for(const s of [-1,1])obstacles.push({x:s*28,z:-100.9,w:1,d:7,h:40,label:'Terrace wall'});}
-
-// Valley seen from the terrace: gardens and fountain pool, the Seine and its bridge,
-// the Champ de Mars, dense mansard-roofed blocks with aerial haze, and distant landmarks.
 function vista(scene){const B=new Builder(),y=-28;const far=m=>{m.userData.castShadow=false;return m;};
  const urban=far(surface('asphalt',[1,1],{tileSize:7,macro:.35,wet:0}));urban.color.setRGB(1.25,1.18,1.08);
  const lawn=far(new THREE.MeshStandardMaterial({map:parkTexture(),roughness:.95}));
@@ -192,15 +107,14 @@ function vista(scene){const B=new Builder(),y=-28;const far=m=>{m.userData.castS
 const gold=far(new THREE.MeshStandardMaterial({color:'#d9b25a',roughness:.25,metalness:1}));const glassTower=far(new THREE.MeshStandardMaterial({color:'#262b30',roughness:.15,metalness:.6}));
  const P=(m,x0,x1,z0,z1,yy=y,rep=null)=>{const g=new THREE.PlaneGeometry(1,1);if(rep){const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*(x1-x0)/rep,uv.getY(i)*(z1-z0)/rep);}B.add(g,m,(x0+x1)/2,yy,(z0+z1)/2,-Math.PI/2,0,0,x1-x0,z1-z0,1,true);};
  P(urban,-450,450,-450,-106);P(urban,-130,130,-1150,-450);
- P(lawn,-62,62,-300,-110,y+.04,120);P(lawn,-95,95,-1120,-470,y+.04,170);
- B.add(new THREE.PlaneGeometry(1,1),water,0,y+.6,-200,-Math.PI/2,0,0,40,150,1);B.span(-21,21,y,y+.7,-276,-274,quay);B.span(-21,21,y,y+.7,-126,-124,quay);for(const s of [-1,1])B.span(s*20,s*21,y,y+.7,-276,-124,quay);
+ P(lawn,-95,95,-1120,-470,y+.04,170);
  B.add(new THREE.PlaneGeometry(1,1),water,0,y-.6,-405,-Math.PI/2,0,0,1200,64,1);for(const s of [-1,1])B.span(-600,600,y-4,y+.2,-405+s*34,-405+s*32,quay);
  B.span(-17,17,y+6,y+7.6,-442,-368,quay);for(let z=-430;z<=-380;z+=16.6){B.span(-17,17,y-4,y+6,z-2.2,z+2.2,quay);}for(const s of [-1,1])B.span(s*16.6,s*17,y+7.6,y+8.6,-442,-368,quay);
  // City fabric: blocks with mansard frustum roofs, leaving the garden axis and the river open.
  const frustum=new THREE.CylinderGeometry(Math.SQRT1_2*.82,Math.SQRT1_2,1,4,1);frustum.rotateY(Math.PI/4);
  // Beyond about 700 m the photographic matte painting (matte.js) takes over: from the Trocadéro you
  // look down onto a carpet of real rooftops.
- for(let gx=-1300;gx<=1300;gx+=82)for(let gz=-150;gz>=-1300;gz-=82){if(Math.hypot(gx,gz)>450)continue;const cx=gx+(rand()-.5)*14,cz=gz+(rand()-.5)*14;if(Math.abs(cx)<95&&cz>-1560)continue;if(Math.abs(cz+405)<70)continue;if(Math.abs(cx)<130&&cz>-300)continue;
+ for(let gx=-1300;gx<=1300;gx+=82)for(let gz=-150;gz>=-1300;gz-=82){if(Math.hypot(gx,gz)>450)continue;const cx=gx+(rand()-.5)*14,cz=gz+(rand()-.5)*14;if(Math.abs(cx)<95&&cz>-1560)continue;if(Math.abs(cz+405)<70)continue;if(Math.abs(cx)<270&&cz>-360)continue;
   // Each block is split into a few buildings of different heights with chimneys on top.
   const parts=2+Math.floor(rand()*3),d=58+rand()*14;let x0=cx-36;for(let k=0;k<parts;k++){const w=72/parts-1.5,h=15+rand()*14+(rand()<.08?10:0),bx=x0+w/2;x0+=w+1.5;const g=B.box(w,h,d,facadeFar,bx,y+h/2,cz);if(g){const u=g.attributes.uv;for(let q=0;q<u.count;q++)u.setXY(q,u.getX(q)*w/12,u.getY(q)*h/12);}B.add(frustum,roofs[Math.floor(rand()*roofs.length)],bx,y+h+2.6,cz,0,0,0,w,5.2,d);for(let c=0;c<3;c++)B.box(1.2,3,4,chimneyFar,bx+(rand()-.5)*w*.7,y+h+3.5,cz+(rand()-.5)*d*.6);}}
   const farTrees=[];for(let i=0;i<64;i++){const s=i%2?1:-1;if(i<28)farTrees.push({x:s*(102+rand()*4),z:-830-Math.floor(i/2)*21,y,scale:1.6,lite:true});
@@ -208,8 +122,8 @@ const gold=far(new THREE.MeshStandardMaterial({color:'#d9b25a',roughness:.25,met
   }for(let z=-475;z>=-1100;z-=17)for(const s of [-1,1])for(const off of [104,116])farTrees.push({x:s*(off+rand()*3),z:z+(rand()-.5)*5,y,scale:1.5,lite:true});for(let x=-560;x<=560;x+=26){if(Math.abs(x)<30)continue;for(const s of [-1,1])farTrees.push({x:x+(rand()-.5)*6,z:-405+s*44,y,scale:1.5,lite:true});}
 
  const meshes=B.build(scene,{castShadow:false});meshes.forEach(m=>{m.receiveShadow=false;m.userData.far=true;});
- tower(scene,0,y,-760,scene.fog?scene.fog.color:new THREE.Color(.5,.46,.47));
- return {water,trees:[...farTrees,...[{x:-40,z:-140},{x:40,z:-140},{x:-40,z:-165},{x:40,z:-165},{x:-40,z:-190},{x:40,z:-190},{x:-40,z:-215},{x:40,z:-215},{x:-40,z:-240},{x:40,z:-240},{x:-40,z:-265},{x:40,z:-265},{x:-52,z:-152},{x:52,z:-152},{x:-52,z:-202},{x:52,z:-202},{x:-52,z:-252},{x:52,z:-252}].map(p=>({...p,y,scale:1.35}))]};}
+ tower(scene,0,y,-620.22,scene.fog?scene.fog.color:new THREE.Color(.5,.46,.47));
+ return {water,trees:farTrees};}
 
 // The Eiffel Tower as a real riveted lattice: four curving legs whose faces are braced with crossed
 // diagonals, the first-floor arches, three platforms and a single braced shaft to the antenna, all as
@@ -294,6 +208,6 @@ function tower(scene,cx,cy,cz,haze){
 
 export const buildVista=scene=>vista(scene);
 export function buildCity(scene,{vista:withVista=true}={}){const M=materials();const B=new Builder();const obstacles=[];
- ground(B,M);streetWalls(B,M,obstacles);terrace(B,M,obstacles);
+ const place=buildTrocadero(scene,B,M,obstacles,{spec,pane,pick,facade,rand});
  const meshes=B.build(scene);const valley=withVista?vista(scene):{trees:[],water:null};
- return {obstacles,materials:M,meshes,valleyTrees:valley.trees,water:valley.water};}
+ return {...place,obstacles,materials:M,meshes,valleyTrees:valley.trees,water:valley.water};}
