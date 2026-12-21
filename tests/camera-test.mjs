@@ -102,3 +102,16 @@ test("room seeds remain constant across each pane in both shader stages", () => 
   assert.match(sh.vertexShader, /flat out vec4 vRoom/);
   assert.match(sh.fragmentShader, /flat in vec4 vRoom/);
 });
+
+test("the garden descent keeps both the road and wheels in frame", async () => {
+  const { groundHeight } = await import("../terrain.js");
+  const { pose, frame, camera, rig } = shot();
+  for (let z = -57; z >= -98; z -= 0.25) {
+    pose.set(0, groundHeight(0, z), z);
+    rig.elevation = pose.y;
+    frame();
+    const tyre = new THREE.Vector3(0.405, 0, 0.54).add(pose).project(camera);
+    assert(Math.abs(tyre.y) < 0.96);
+    assert(camera.position.y > groundHeight(camera.position.x, camera.position.z) + 0.48);
+  }
+});

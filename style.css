@@ -795,3 +795,18 @@ h1 em { white-space:nowrap; }
 .places { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:12px; }
 .places button { border:1px solid #fff3; border-radius:8px; padding:10px 0; font-size:13px; }
 .places button:hover, .places button:focus-visible { color:var(--lime); border-color:currentColor; }
+.places button[data-spot="concerts"] { grid-column:1/-1; }
+#posters { width:min(94vw, 124dvh, 1180px); padding:clamp(12px,2vw,24px); }
+#posters form { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+#posters h2 { font:700 clamp(24px, 3vw, 36px) var(--display); text-transform:uppercase; margin:0; }
+#posters button { border-radius:50%; width:44px; height:44px; font-size:28px; background:#fff1; }
+#posters button:hover { color:var(--lime); }
+#posters p { font-size:12px; margin:16px 0 0; color:#c3ccd2; }
+.triptych { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+.triptych span { background:url("./assets/concerts-2027.webp") 0 50% / 300% 100% no-repeat; aspect-ratio:2/3; }
+.triptych span:nth-child(2) { background-position:50% 50%; }
+.triptych span:nth-child(3) { background-position:100% 50%; }
+@media (max-width:680px) {
+  .triptych { grid-template-columns:1fr; }
+  #posters form { position:sticky; top:-12px; padding:8px; background:#101d25; }
+}

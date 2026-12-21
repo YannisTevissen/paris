@@ -1,3 +1,4 @@
+import {grade} from "./terrain.js";
 import {chairContact} from "./contacts.js";
 import { initStunts, updateStance, finishStance, tryRailCapture, stepRail, exitRail } from "./stunts.js";
 
@@ -121,7 +122,8 @@ export function hurtVehicle(s, damage, cause, fall = false, side = 1) {
 function contact(s, o, fx, fz) {
   if (o.soft || o.loose || Math.abs(s.x - o.x) > o.w / 2 + 0.7 || Math.abs(s.z - o.z) > o.d / 2 + 0.7) return;
   if (o.railId && o.railId === s.lastRailId && s.railCooldown > 0) return;
-  const top = o.railId ? o.h - 0.12 : o.h ?? 35;
+  const offset = o.terrainOffset === undefined ? 0 : grade(s.x,s.z) - o.terrainOffset;
+  const top = (o.railId ? o.h - 0.12 : o.h ?? 35) + offset;
   if (s.y >= top - 0.04 || s.y + 1.56 <= (o.minY ?? -35)) return;
   if (o.oneSided) {
     const a = o.oneSided;
@@ -213,10 +215,14 @@ function drive(s, input, dt, g) {
   s.drift = follow(s.drift, drift, drift > s.drift ? 11 : 5, dt);
   const traction = TUNE.grip * mu * Math.max(0.45, Math.cos(s.tiltRoll) * Math.cos(s.tiltPitch));
   const maxDrive = traction * 0.8;
-  const thrust = clamp(s.drive, -maxDrive, maxDrive);
-  const grip = Math.sqrt(Math.max(0, traction * traction - thrust * thrust)) * (1 - 0.46 * s.drift);
-  s.sideForce = clamp(-side * 11, -grip, grip);
+  // Motor braking holds a street grade when the stick is released. Leave
+  // steeper transitions free to roll back when the tyres lose purchase.
   const gravity = G / (1 + g.x * g.x + g.z * g.z);
+  const hold = !stick && Math.hypot(g.x,g.z)<.35;
+  const braking = hold ? gravity * (fx*g.x+fz*g.z) : 0;
+  const thrust = clamp(s.drive+braking, -maxDrive, maxDrive);
+  const grip = Math.sqrt(Math.max(0, traction * traction - thrust * thrust)) * (1 - 0.46 * s.drift);
+  s.sideForce = clamp(-side * 11 + (hold ? gravity*(fz*g.x-fx*g.z) : 0), -grip, grip);
   s.vx += ((thrust - rolling) * fx + s.sideForce * fz - g.x * gravity) * dt;
   s.vz += ((thrust - rolling) * fz - s.sideForce * fx - g.z * gravity) * dt;
   const rate = Math.min(TUNE.steerLow, TUNE.steerFalloff / (speed + 3) + TUNE.steerHigh);
@@ -377,6 +383,6 @@ export function stepVehicle(s, input, dt, terrain, obstacles = [], rails = []) {
   s.suspension = clamp(s.suspension + s.springVelocity * dt, -0.075, 0.05);
   if (updateStance(s, input, dt, acceleration))
     hurtVehicle(s, 22, "Tipped beyond balance", true, Math.sign(s.tiltRoll || s.tiltPitch) || 1);
-  if (Math.abs(s.x) > 222 || s.z > 302 || s.z < -232 || s.y < -21) hurtVehicle(s, 100, "Outside the city", true);
+  if (Math.abs(s.x) > 222 || s.z > 302 || s.z < -232 || s.y < floor - 8) hurtVehicle(s, 100, "Outside the city", true);
   return landing;
 }

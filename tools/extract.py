@@ -11,7 +11,7 @@ cache.mkdir(exist_ok=True,parents=True)
 bbox='2.2826,48.8585,2.2948,48.8651'
 urls={'osm':'https://api.openstreetmap.org/api/0.6/map?bbox='+bbox,
       'ign':'https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BDTOPO_V3:batiment&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326&BBOX='+bbox+',CRS:84'}
-for name,field in [('plan-de-voirie-chaussees','geo_shape'),('les-arbres','geo_point_2d')]:
+for name,field in [('plan-de-voirie-chaussees','geo_shape'),('les-arbres','geo_point_2d'),('plan-de-voirie-points-de-nivellement-etiquettes','geo_shape')]:
  urls[name]='https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/'+name+'/exports/geojson?'+urllib.parse.urlencode(dict(where=f'in_bbox({field},48.859,2.283,48.865,2.293)'))
 for key,url in urls.items():
  if not (cache/key).exists():
@@ -76,3 +76,20 @@ basin=ring(Polygon(loc(ways['79738429'][1])).simplify(.3).exterior)
 data=dict(roads=polygons(roads),paving=polygons(extent.difference(roads)),buildings=walls,trees=trees,metro=sorted(metro),benches=benches,basin=basin)
 for k,v in data.items():print(k,len(v))
 Path('geodata.js').write_text('// Adapted database, ODbL 1.0. © OpenStreetMap contributors, Ville de Paris, IGN BD TOPO. See credits.html and tools/extract.py.\nexport const map = '+json.dumps(data,separators=(',',':'))+';\n')
+
+# Smooth street survey marks onto a 25 m lattice. Reject isolated height
+# outliers (e.g. bridge decks) and give nearby marks more influence.
+marks = [(g.x, g.y, float(p['altitude_en_metre']))
+         for g, p in features('points-de-nivellement-etiquettes')
+         if p.get('altitude_en_metre') and 30 < float(p['altitude_en_metre']) < 75]
+def level(x, z):
+    samples = [((a-x)**2+(b-z)**2, h) for a,b,h in marks]
+    near = [(d,h) for d,h in samples if d < 50**2]
+    if len(near) < 8:
+        near = sorted(samples)[:8]
+    median = sorted(h for d,h in near)[len(near)//2]
+    weights = [(math.exp(-d / 800), h) for d,h in near if abs(h-median)<5]
+    return round(100 * sum(w*h for w,h in weights) / sum(w for w,h in weights))
+grid = [[level(x,z) for x in range(-250,251,25)] for z in range(-225,326,25)]
+Path('levels.js').write_text('// PVP street levels in centimetres, Ville de Paris / ODbL 1.0. See tools/extract.py.\nexport const levels = [\n'+',\n'.join('  '+json.dumps(row) for row in grid)+'\n];\n')
+print(len(marks), 'survey marks')

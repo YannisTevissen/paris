@@ -20,8 +20,11 @@ function plaqueTexture(){const c=document.createElement('canvas'),rows=STREETS.l
  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return {texture:t,rows};}
 let plaqueIndex=0;
 function materials(){
- const stone=['#f6ead3','#ecdfc6','#f1e5cf','#e8dbc2','#f3e3c8'].map(c=>{const m=surface('limestone',[1,1],{tileSize:5.5});m.color.set(c);return m;});
- const trim=surface('limestone',[1,1],{tileSize:3,macro:.05,grime:1,streaks:.08});trim.color.set('#f4ead8');trim.normalScale.set(.3,.3);
+ const stone=['#f6efe3','#e4d9c7','#ecdfcf','#dad7cf','#eee8da'].map(c=>{
+   const m=surface('concrete',[1,1],{tileSize:7.8,macro:.125,grime:1.55,streaks:.19,courses:true});
+   m.color.set(c).multiplyScalar(1.87);m.normalScale.set(.19,.19);return m;
+ });
+ const trim=surface('concrete',[1,1],{tileSize:3,macro:.05,grime:1,streaks:.08,courses:true});trim.color.setRGB(1.93,1.84,1.66);trim.normalScale.set(.16,.16);
  const plaster=surface('concrete',[1,1],{tileSize:6,macro:.14,grime:1.4,streaks:.12});plaster.color.set('#e6d6bc');
  const chimney=surface('concrete',[1,1],{tileSize:3,macro:.2,grime:.5});chimney.color.set('#dcbf9c');
  const slate=surface('slate',[1,1],{macro:.08});slate.color.set('#c7ccd2');
@@ -41,7 +44,7 @@ function materials(){
  const sidewalk=surface('asphalt',[1,1],{tileSize:2.2,macro:.3,wet:.2,reflect:true});sidewalk.color.set('#c5c2ba');
  const cobble=surface('cobble',[1,1],{wet:.6,reflect:true});
  const granite=surface('granite',[1,1],{tileSize:1.1});granite.color.set('#d6d2c9');
- const gravel=surface('gravel',[1,1],{macro:.22});gravel.color.setRGB(2.3,2.12,1.85);gravel.roughness=1;
+ const gravel=surface('gravel',[1,1],{macro:.22,ground:true});gravel.color.setRGB(2.3,2.12,1.85);gravel.roughness=1;
  const paint=new THREE.MeshStandardMaterial({map:decalTexture('paint'),transparent:true,depthWrite:false,roughness:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
  const decal=k=>new THREE.MeshStandardMaterial({map:decalTexture(k),transparent:true,depthWrite:false,roughness:k==='stain'?.4:.7,metalness:k==='manhole'||k==='drain'?.5:0,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
  const stains=decal('stain'),manhole=decal('manhole'),drain=decal('drain');

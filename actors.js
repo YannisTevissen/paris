@@ -24,6 +24,7 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
     cooldown = 0;
   const o = (p.ob = {
     actor: true,
+    feet: [],
     label: dog ? "Chien" : "Piéton",
     onContact(speed, nx, nz) {
       if (phase !== "up" || cooldown > 0 || speed < 1.38) return;
@@ -38,7 +39,11 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
       flex?.kick(speed);
     },
   });
+  p.body.traverse((node) => {
+    if (node.isBone && / Foot$/.test(node.name) && o.feet.length < 2) o.feet.push(node);
+  });
   function sync(resolve = true) {
+    o.heading = p.yaw;
     const reach = (height - r) * Math.sin(tilt);
     const half = dog ? 0.28 * size : 0,
       u = half * Math.sin(p.yaw),

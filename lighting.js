@@ -38,7 +38,8 @@ function halos(sources) {
   const points = new THREE.Points(geometry, material);
   points.renderOrder = 3;
   points.onBeforeRender = (renderer, scene, camera, geometry, m) => {
-    if (m === material) m.uniforms.viewport.value = renderer.getRenderTarget()?.height || renderer.domElement.height;
+    if (m === material)
+      m.uniforms.viewport.value = renderer.getRenderTarget()?.height || renderer.domElement.height;
   };
   return points;
 }
@@ -46,9 +47,20 @@ export function streetLights(scene, lamps) {
   const sources = lamps.map(({ x, z }) => ({ x, z, y: 3.78 + groundHeight(x, z) }));
   const glow = halos(sources);
   scene.add(glow);
-  for(const s of [-1,1]) {
-    sources.push({x:s*31,y:3.26,z:35,r:7,power:.88,color:s<0?0xe4f6ff:0xffc383})
-    for(const z of [18.8,29.5,40.3,51.1])sources.push({x:s*22,y:2.28,z,r:5,power:.42})
+  for (const s of [-1, 1]) {
+    // Light spilling from the kiosks and the low architectural luminaires.
+    sources.push({ x: s * 25.55, z: 68, y: groundHeight(s * 26, 68) + 1.87, r: 4.6, power: 0.19, color: 0xffae95 });
+    sources.push({
+      x: s * 3.1,
+      z: 112.7,
+      y: groundHeight(s * 3.1, 112.7) + 2.2,
+      r: 6,
+      power: 0.6,
+      color: 0xffcf90,
+    });
+    sources.push({ x: s * 31, y: 3.26, z: 35, r: 7, power: 0.88, color: s < 0 ? 0xe4f6ff : 0xffc383 });
+    for (const z of [18.8, 29.5, 40.3, 51.1])
+      sources.push({ x: s * 22, y: groundHeight(s * 22, z) + 2.28, z, r: 5, power: 0.42 });
   }
   bakeLights(sources);
   const slots = Array.from({ length: 6 }, () => {

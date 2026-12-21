@@ -26,8 +26,11 @@ const GradeShader = {
   float detail=1.-smoothstep(.24,.38,sampleColor.a);
   c+=detail*clamp((c-avg)*.19,-.018,.018);
   float l=dot(c,vec3(.2126,.7152,.0722));
-  c=mix(vec3(l),c,1.075);
-  c*=mix(vec3(.94,1.01,1.075),vec3(1.035,1.,.959),smoothstep(.15,.83,l));
+  // Soft toe for the very dark upholstery and ironwork. Keep black
+  // black while preserving differences between neighbouring dark tones.
+  c=mix(vec3(l),c,.974);
+  c+=.053*(1.-smoothstep(.15,.55,l))*smoothstep(0.,.16,l);
+  c*=mix(vec3(.978,1.,1.029),vec3(1.035,1.,.959),smoothstep(.15,.83,l));
   c+=.015*(1.-smoothstep(0.,.23,l));
   c*=1.-r*(.26+boost*.3);
   gl_FragColor=vec4(clamp(c,0.,1.),1.);
@@ -118,11 +121,11 @@ export class Visuals {
     this.optics.uniforms.tDepth.value = this.sceneColor.depthTexture;
     this.lens.set(6, 11, 1.08);
     this.ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
-    this.ao.blendIntensity = 0.76;
+    this.ao.blendIntensity = 0.60;
     this.ao.updateGtaoMaterial({
       radius: 0.85,
       distanceExponent: 1.4,
-      thickness: 1.4,
+      thickness: .67,
       scale: 1.15,
       samples: 12,
       distanceFallOff: 1,

@@ -1,7 +1,7 @@
 import * as THREE from "./vendor/three.module.js";
 import { Builder } from "./builder.js";
 import { pavement } from "./pavement.js";
-import { groundHeight, carriageway } from "./terrain.js";
+import { grade, groundHeight, carriageway } from "./terrain.js";
 import { segment } from "./contacts.js";
 // Parallel-parked Paris cars. Bodies are lofted shells (cross-sections along the length) so the
 // panels curve and clear-coat reflections roll across them; glass cabins lean inwards.
@@ -207,7 +207,7 @@ function body(T) {
   });
   return { shell, cabin, roof, hw, wheels };
 }
-function plateTexture() {
+function plateTexture(number) {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 56;
@@ -221,7 +221,7 @@ function plateTexture() {
   g.font = 'bold 34px "DIN Alternate","Arial Narrow",Arial,sans-serif';
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText("GT-075-PR", 128, 30);
+  g.fillText(number, 128, 30);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -243,18 +243,24 @@ function materials() {
     (c) =>
       new THREE.MeshPhysicalMaterial({
         color: c,
-        metalness: 0.45,
-        roughness: 0.32,
+        metalness: 0.29,
+        roughness: 0.26,
         clearcoat: 1,
-        clearcoatRoughness: 0.04,
+        clearcoatRoughness: 0.092,
+        envMapIntensity: 1.42,
       })
   );
   return {
     paints,
     glass: new THREE.MeshPhysicalMaterial({
-      color: "#26333a",
-      roughness: 0.14,
-      metalness: 0.48,
+      color: "#20323b",
+      roughness: 0.095,
+      metalness: 0.34,
+      envMapIntensity: 1.6,
+      transparent: true,
+      opacity: 0.57,
+      depthWrite: false,
+      forceSinglePass: true,
       clearcoat: 1,
       side: THREE.DoubleSide,
     }),
@@ -277,7 +283,16 @@ function materials() {
       emissiveIntensity: 0.52,
       roughness: 0.2,
     }),
-    plate: new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 }),
+    plates: [
+      "GT-075-PR",
+      "FX-907-DB",
+      "DK-382-NZ",
+      "GJ-452-SV",
+      "BH-612-GN",
+      "EC-326-TA",
+      "FE-977-YM",
+      "GB-839-XK",
+    ].map((number) => new THREE.MeshStandardMaterial({ map: plateTexture(number), roughness: 0.43 })),
   };
 }
 const geo = {};
@@ -355,6 +370,17 @@ function parts(type) {
   B.add(G.shell, paint);
   B.add(G.cabin, M.glass);
   B.add(G.roof, paint);
+  // Visible through the tinted glass: cabin shadow, upholstery and headrests.
+  B.box(front - back - 0.22, 0.058, W * 0.76, M.well, (front + back) * 0.5, lerpPts(T.top, front) - 0.02, 0);
+  B.box(0.32, 0.097, W * 0.7, M.trim, front - 0.28, lerpPts(T.top, front) + 0.01, 0);
+  const cushion = new THREE.SphereGeometry(1, 12, 8);
+  for (const side of [-1, 1]) {
+    for (const seat of [front - 0.94, back + 0.44]) {
+      const head = type === "van" ? 1.46 : 1.232;
+      B.add(cushion, M.trim, seat, head, side * 0.365, 0, 0, -0.1, 0.078, 0.115, 0.135);
+      B.add(cushion, M.hub, seat + 0.035, head - 0.275, side * 0.365, 0, 0, 0.13, 0.11, 0.21, 0.239);
+    }
+  }
   const panel = (a, b, r, m) => {
     const A = new THREE.Vector3(...a),
       d = new THREE.Vector3(...b).sub(A),
@@ -432,6 +458,27 @@ function parts(type) {
       0.056,
       0.097
     );
+    // Headlamp projector, reflector behind the light strip.
+    for (const [t, r] of [
+      [0.27, 0.048],
+      [0.55, 0.038],
+    ]) {
+      const f = L - 0.005 - 0.23 * t * t;
+      B.cyl(r * 1.14, r * 1.14, 0.051, M.rim, f, 0.58 + t * 0.13, s * (0.415 + t * 0.411), 14, 0, 0, Math.PI / 2);
+      B.cyl(
+        r * 0.82,
+        r * 0.82,
+        0.053,
+        M.head,
+        f + 0.005,
+        0.58 + t * 0.13,
+        s * (0.415 + t * 0.411),
+        14,
+        0,
+        0,
+        Math.PI / 2
+      );
+    }
     // Wrap-around lenses follow the taper of the bumpers.
     for (const end of [-1, 1]) {
       const frontEnd = end > 0,
@@ -468,8 +515,8 @@ function parts(type) {
   B.box(0.049, 0.207, 1.08, M.trim, L - 0.018, 0.432, 0);
   for (let i = 0; i < 5; i++) B.box(0.024, 0.012, 1.03, M.hub, L + 0.011, 0.35 + i * 0.038, 0);
   B.box(0.043, 0.092, 1.34, M.trim, 0.016, 0.323, 0);
-  B.box(0.021, 0.116, 0.525, M.plate, -0.018, 0.519, 0);
-  B.box(0.02, 0.116, 0.525, M.plate, L + 0.033, 0.426, 0);
+  B.box(0.021, 0.116, 0.525, M.plates[0], -0.018, 0.519, 0);
+  B.box(0.02, 0.116, 0.525, M.plates[0], L + 0.033, 0.426, 0);
   B.box(L - 1, 0.073, W - 0.45, M.trim, L / 2, 0.256, 0);
   B.pop();
   const shell = new THREE.Group(),
@@ -488,14 +535,26 @@ function vehicle(scene, obstacles, type, paint, x, z, angle, park) {
   const group = new THREE.Group(),
     rolling = [],
     lamps = [];
+  const finish = M.plates[Math.floor(rand() * M.plates.length)];
+  const attitude = new THREE.Euler(0, 0, 0, "YXZ");
+  function roadPose(x, z, dx, dz) {
+    const lift = (a, b) => grade(x + a * dx - b * dz, z + a * dz + b * dx);
+    const pitch = Math.atan((lift(1.35, 0) - lift(-1.35, 0)) / 2.7);
+    const roll = Math.atan((lift(0, -0.8) - lift(0, 0.8)) / 1.6);
+    attitude.set(roll, -Math.atan2(dz, dx), pitch, "YXZ");
+    return groundHeight(x, z) + 0.5 * (lift(-1.35, 0) + lift(1.35, 0)) - lift(0, 0);
+  }
+  const base = roadPose(x, z, Math.cos(angle), -Math.sin(angle));
+  const chassis = new THREE.Matrix4().makeRotationFromEuler(attitude).setPosition(x, base, z);
   for (const m of shell.children) {
     let material = m.material === M.paints[0] ? paint : m.material;
+    if (material === M.plates[0]) material = finish;
     if (!park && (material === M.head || material === M.tail)) {
       const head = material === M.head;
       material = material.clone();
       lamps.push({ head, material });
     }
-    if (park) park.add(m.geometry, material, x, groundHeight(x, z), z, 0, angle);
+    if (park) park.add(m.geometry, material, chassis);
     else {
       const mesh = new THREE.Mesh(m.geometry, material);
       mesh.castShadow = mesh.receiveShadow = !material.userData.ground;
@@ -505,15 +564,7 @@ function vehicle(scene, obstacles, type, paint, x, z, angle, park) {
   for (const a of axles) {
     if (park)
       for (const m of wheels.children)
-        park.add(
-          m.geometry,
-          m.material,
-          x + Math.cos(angle) * a,
-          groundHeight(x, z),
-          z - Math.sin(angle) * a,
-          0,
-          angle
-        );
+        park.add(m.geometry, m.material, chassis.clone().multiply(new THREE.Matrix4().makeTranslation(a, 0, 0)));
     else {
       const pivot = new THREE.Group(),
         pair = wheels.clone();
@@ -533,9 +584,12 @@ function vehicle(scene, obstacles, type, paint, x, z, angle, park) {
   const extent = T.L / 2 - T.W * 0.41;
   function pose(x, z, dx, dz, speed = 0, dist = 0, braking = false) {
     segment(o, x - dx * extent, z - dz * extent, x + dx * extent, z + dz * extent, T.W * 0.508);
+    const y = park ? base : roadPose(x, z, dx, dz);
+    o.h = y + (type === "van" ? 1.86 : 1.47);
+    o.minY = y + 0.06;
     if (park) return;
-    group.position.set(x, groundHeight(x, z), z);
-    group.rotation.y = -Math.atan2(dz, dx);
+    group.position.set(x, y, z);
+    group.rotation.copy(attitude);
     o.vx = dx * speed;
     o.vz = dz * speed;
     for (const wheel of rolling) wheel.rotation.z -= dist / 0.319;
@@ -555,10 +609,10 @@ export function parkCars(scene, obstacles) {
     batches = new Map();
   // Stationary cars share the exact same vertex buffers with moving ones.
   const B = {
-    add(geometry, material, x, y, z, rx, ry) {
+    add(geometry, material, matrix) {
       const key = geometry.uuid + material.uuid;
       if (!batches.has(key)) batches.set(key, { geometry, material, instances: [] });
-      batches.get(key).instances.push(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z));
+      batches.get(key).instances.push(matrix);
     },
   };
   // Parking follows the actual curb on Eylau, Poincaré and Kléber.

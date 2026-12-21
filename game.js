@@ -1,6 +1,7 @@
+import { bakeOcclusion } from "./daylight-city.js";
 import * as THREE from "./vendor/three.module.js";
 import { cloudUniform, applyClouds } from "./atmosphere.js";
-import { surface, preparePBR, worldUV, batchStatic, sunUniform } from "./materials.js";
+import { shadeMap, surface, preparePBR, worldUV, batchStatic, sunUniform } from "./materials.js";
 import { shelter, stations, activity, timeTrial } from "./district.js";
 import { buildCity } from "./city.js";
 import { groundHeight as terrain, inPool } from "./terrain.js";
@@ -27,7 +28,7 @@ import { STANCE_NAMES } from "./stunts.js";
 import { CrashRider } from "./ragdoll.js";
 const $ = (id) => document.getElementById(id);
 import { surfaceAt } from "./pavement.js";
-import { contactShadow, rotateWheels, tyreMarks } from "./effects.js";
+import { crowdShadows, contactShadow, rotateWheels, tyreMarks } from "./effects.js";
 import { ridingLights } from "./lighting.js";
 
 // Fetch independent asset groups together. Keep the rider assets ahead of
@@ -96,19 +97,20 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight));
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.86;
 $("world").appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(40, Math.max(1, innerWidth) / Math.max(1, innerHeight), 0.24, 3200);
 const hemi = new THREE.HemisphereLight("#dfe9ff", "#6b5f4a", 0.18);
-scene.add(hemi); // Sun carries most of the light; the sky only fills, so shadows and drifting cloud shade read.
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.5), 5.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 1, far: 520 });
-sun.shadow.bias = -0.00012;
-sun.shadow.normalBias = 0.04;
+sun.shadow.radius = 1.72;
+sun.shadow.bias = -0.000038;
+sun.shadow.normalBias = 0.019;
 scene.add(sun);
 scene.add(sun.target);
 const visuals = new Visuals(renderer, scene, camera);
@@ -136,6 +138,7 @@ const trial = timeTrial(scene);
 plantTrees(scene, [...treeSpots, ...city.valleyTrees], obstacles);
 furnish(scene, obstacles, await furniture, rails);
 
+bakeOcclusion(shadeMap, obstacles);
 parkCars(scene, obstacles);
 const traffic = createTraffic(scene, obstacles);
 loading.textContent = "Bringing the square to life…";
@@ -146,6 +149,7 @@ const life = createLife(scene, obstacles, treeSpots, city.water, walkers, clips)
 const matte = buildMatte(scene, scene.fog.color);
 const kidModels = (await children).filter(Boolean);
 const playUpdate = buildPlay(scene, kidModels, obstacles);
+const footShadows = crowdShadows(scene, obstacles);
 const daylight = new Daylight({ scene, renderer, sun, hemi, visuals, matte, fog: scene.fog });
 loading.textContent = "Lighting the streets…";
 const dynProps = buildDynamicProps(scene, obstacles);
@@ -306,6 +310,10 @@ const gameKeys = [
   "Escape",
 ];
 addEventListener("keydown", (e) => {
+  if ($("posters").open) {
+    if (e.code === "KeyX" && !e.repeat) $("posters").close();
+    return;
+  }
   if (
     !gameKeys.includes(e.code) ||
     e.target.closest?.("input,textarea,select") ||
@@ -1009,7 +1017,14 @@ function launchTrial() {
 function interact() {
   if (!started || paused || vehicle.state !== "riding" || !vehicle.grounded || trial.current) return;
   const a = activity(pos.x, pos.z);
-  if (a?.to) {
+  if (a?.concerts) {
+    paused = true;
+    keys.clear();
+    stick.id = null;
+    stick.x = stick.y = stick.boost = 0;
+    showStick(false);
+    $("posters").showModal();
+  } else if (a?.to) {
     arrive(a.to.exit);
     popup("Métro · " + a.to.name);
   } else if (a?.cafe) {
@@ -1018,6 +1033,11 @@ function interact() {
     popup("Café · santé et nitro à 100 %");
   } else if (a?.tour) launchTrial();
 }
+$("posters").addEventListener("close", () => {
+  paused = false;
+  $("context").blur();
+  clock.getDelta();
+});
 $("context").onclick = interact;
 $("challenge").onclick = launchTrial;
 function updateDistrict(dt) {
@@ -1138,6 +1158,7 @@ function animate() {
 
   player.position.copy(pos);
   player.rotation.y = heading;
+  footShadows(pos);
   shadow(vehicle, terrain(pos.x, pos.z));
   beam(vehicle);
   const now = performance.now() * 0.001;
@@ -1210,6 +1231,7 @@ window.__game = {
   visuals,
 };
 const spots = {
+  concerts: [22.1, 65.9, 1.56],
   cafe: [30, 35, Math.PI / 2],
   gallery: [-30, 35, -Math.PI / 2],
   metro: [-71.1, 68.3, -Math.PI / 2],

@@ -1,3 +1,4 @@
+import { cityProbe } from "./daylight-city.js";
 import * as THREE from "./vendor/three.module.js";
 import { Sky } from "./vendor/jsm/objects/Sky.js";
 import { streetLights } from "./lighting.js";
@@ -69,11 +70,19 @@ function cloudMaterial() {
 export class Daylight {
   constructor({ scene, renderer, sun, hemi, visuals, matte, fog }) {
     Object.assign(this, { scene, renderer, sun, hemi, visuals, matte, fog });
+    // Diffuse bounce remains visible in full shadow. The hemisphere carries
+    // the cooler sky and warmer paving, independent of direct sun visibility.
+    this.bounce = new THREE.AmbientLight(0xffefd9);
+    scene.add(this.bounce);
     const q = new URLSearchParams(location.search);
     this.pinned = q.has("hour") && Number.isFinite(+q.get("hour")) ? +q.get("hour") : null;
     this.offset = 0;
     this.mode = this.pinned === null ? "Live" : "Custom";
-    this.formatter = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+    this.formatter = new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Europe/Paris",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
     this.clock = document.getElementById("clock");
     this.label = document.getElementById("period");
     this.sunset = null;
@@ -93,8 +102,8 @@ export class Daylight {
     }
     const u = this.sky.material.uniforms;
     u.skyScale = { value: 0.55 };
-    u.veil = {value:0};
-    u.hazeColor = {value:fog.color};
+    u.veil = { value: 0 };
+    u.hazeColor = { value: fog.color };
     u.nightSky = { value: 0 };
     u.turbidity.value = 3.1;
     u.rayleigh.value = 1.7;
@@ -107,7 +116,7 @@ export class Daylight {
     this.clouds.renderOrder = -9;
     this.clouds.frustumCulled = false;
     scene.add(this.clouds);
-    // A sky-only scene for regenerating the image-based lighting.
+    // Separate reflection scene for local image-based lighting.
     this.envScene = new THREE.Scene();
     this.envSky = new Sky();
     this.envSky.scale.setScalar(100);
@@ -116,6 +125,8 @@ export class Daylight {
     this.envScene.add(this.envSky);
     this.envClouds = new THREE.Mesh(this.clouds.geometry.clone().scale(0.035, 0.035, 0.035), this.clouds.material);
     this.envScene.add(this.envClouds);
+    this.probe = cityProbe(this.envScene);
+    this.viewPoint = this.probe.anchor.clone();
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.env = null;
     this.lastEnv = -1e9;
@@ -172,10 +183,16 @@ export class Daylight {
     return this.formatter.format(this.date());
   }
   update(now, force = false) {
-    const {cloud, fog: mist, rain, snow, clock} = this.weather || {cloud:.36,fog:0,rain:0,snow:0,clock:now};
-    const overcast = smooth(.22, 1, cloud);
-    const visibility = (1-mist*.97)*(1-.32*rain-.42*snow);
-    const direct = (1-.87*overcast)*(1-.65*mist);
+    const {
+      cloud,
+      fog: mist,
+      rain,
+      snow,
+      clock,
+    } = this.weather || { cloud: 0.36, fog: 0, rain: 0, snow: 0, clock: now };
+    const overcast = smooth(0.22, 1, cloud);
+    const visibility = (1 - mist * 0.97) * (1 - 0.32 * rain - 0.42 * snow);
+    const direct = (1 - 0.87 * overcast) * (1 - 0.65 * mist);
     const { alt, az } = sunPosition(this.date());
     sunVector(alt, az, this.dir);
     const deg = alt / RAD;
@@ -196,7 +213,7 @@ export class Daylight {
     this.sky.material.uniforms.sunPosition.value.copy(this.dir);
     // Sun: warm and weak near the horizon, white and strong high up; gone below the horizon.
     this.sun.color.setRGB(1, 0.96 - 0.34 * low, 0.9 - 0.55 * low);
-    this.sun.intensity = 5.5 * smooth(-1, 7, deg) * (0.75 + 0.25 * smooth(10, 40, deg));
+    this.sun.intensity = 4.85 * smooth(-1, 7, deg) * (0.75 + 0.25 * smooth(10, 40, deg));
     // Moonlight takes over at night: cool, soft, from high in the south-east of the view.
     this.lightDir.copy(this.dir);
     if (night > 0.01) {
@@ -207,27 +224,30 @@ export class Daylight {
     }
     // The tower's golden floodlighting after dark, and its sparkle for five minutes on the hour.
     if (TOWER.sparkle) {
-      TOWER.light(0.055 + 0.945 * day, low*(1-overcast), night, visibility);
+      TOWER.light(0.055 + 0.945 * day, low * (1 - overcast), night, visibility);
       const m = this.date().getMinutes(),
-        on = night > 0.5 && m < 5 && visibility > .55;
+        on = night > 0.5 && m < 5 && visibility > 0.55;
       TOWER.sparkle.visible = on;
       if (on) TOWER.sparkle.material.opacity = 0.55 + 0.45 * Math.sin(now * 23.7);
     }
     this.sun.intensity *= direct;
-    this.hemi.intensity = 0.38 + 0.1 * night + overcast*(.15+.69*day);
-    this.hemi.color.setRGB(0.33 + 0.51 * day, 0.51 + 0.42 * day, 1);
-    this.hemi.groundColor.setRGB(0.19 + 0.28 * day, 0.15 + 0.21 * day, 0.18 + 0.12 * day);
-    this.scene.environmentIntensity = 0.24 + 0.36 * day;
+    const twilight = 1 - Math.max(day, night);
+    this.bounce.intensity = 0.37 + 0.32 * day + 0.19 * twilight;
+    this.bounce.color.setRGB(0.86 + 0.14 * day, 0.84 + 0.11 * day, 0.93 - 0.08 * day);
+    this.hemi.intensity = 0.89 + 0.91 * day + overcast * (0.14 + 0.59 * day) + 0.21 * twilight;
+    this.hemi.color.setRGB(0.43 + 0.41 * day, 0.59 + 0.34 * day, 1);
+    this.hemi.groundColor.setRGB(0.39 + 0.27 * day, 0.33 + 0.25 * day, 0.34 + 0.16 * day);
+    this.scene.environmentIntensity = 0.35 + 0.45 * day;
     this.scene.backgroundIntensity = 1;
-    this.renderer.toneMappingExposure = 0.93 + 0.38 * night + 0.11 * low * day;
+    this.renderer.toneMappingExposure = 0.95 + 0.26 * night + 0.1 * low * day + 0.06 * overcast;
     // Haze picks up the horizon colour: blue-grey by day, amber at dusk, deep blue at night.
     this.fog.color.setRGB(
       0.063 + 0.48 * day + 0.24 * low * day,
       0.09 + 0.49 * day,
       0.155 + 0.52 * day - 0.21 * low * day
     );
-    this.fog.color.lerp(this.hemi.color,overcast*(.045+.125*day));
-    this.fog.density = 0.00105 + 0.0005 * low + 0.00045 * night + .0013*cloud + .015*mist + .001*rain;
+    this.fog.color.lerp(this.hemi.color, overcast * (0.045 + 0.125 * day));
+    this.fog.density = 0.00105 + 0.0005 * low + 0.00045 * night + 0.0013 * cloud + 0.015 * mist + 0.001 * rain;
     this.visuals.bloom.strength = 0.16 + 0.18 * night;
     this.visuals.bloom.threshold = 1.24 - 0.43 * night;
     const cu = this.clouds.material.uniforms;
@@ -235,11 +255,11 @@ export class Daylight {
     cu.uSun.value.copy(this.dir);
     cu.uLit.value.setRGB(1, 0.94 - 0.33 * low, 0.9 - 0.48 * low).multiplyScalar(0.1 + 1.1 * day);
     cu.uShade.value.setRGB(0.34, 0.44, 0.61).multiplyScalar(0.09 + 0.79 * day);
-    cu.uCover.value = .715 - cloud*.56;
-    cu.uLit.value.lerp(cu.uShade.value, overcast*.56);
-    this.sky.material.uniforms.turbidity.value = 2.75+cloud*4;
-    this.sky.material.uniforms.veil.value = Math.max(.86*overcast,mist);
-    if(this.matte) this.matte.ring.material.opacity = visibility*visibility;
+    cu.uCover.value = 0.715 - cloud * 0.56;
+    cu.uLit.value.lerp(cu.uShade.value, overcast * 0.56);
+    this.sky.material.uniforms.turbidity.value = 2.75 + cloud * 4;
+    this.sky.material.uniforms.veil.value = Math.max(0.86 * overcast, mist);
+    if (this.matte) this.matte.ring.material.opacity = visibility * visibility;
     if (this.matte) this.matte.setLight(0.035 + 0.965 * day, low);
     this.visuals.sunDirection.copy(this.dir);
     this.visuals.raysScale = 0.52 * direct * smooth(0, 5, deg) * (1 - smooth(10, 25, deg));
@@ -248,7 +268,15 @@ export class Daylight {
     for (const m of this.lanterns) m.emissiveIntensity = 1.7 * night;
     sunLevel.value = smooth(-2, 10, deg);
     // Regenerate image-based lighting when the sun has moved enough.
-    if (force || (Math.abs(cloud-this.lastCloud)>.3 && now-this.lastEnv>2) || Math.abs(deg - this.lastAlt) > 0.6 || now - this.lastEnv > 120) {
+    const moved = this.viewPoint.distanceTo(this.probe.anchor) > 32 && now - this.lastEnv > 3;
+    if (
+      force ||
+      moved ||
+      (Math.abs(cloud - this.lastCloud) > 0.3 && now - this.lastEnv > 2) ||
+      Math.abs(deg - this.lastAlt) > 0.6 ||
+      now - this.lastEnv > 120
+    ) {
+      this.probe.set(this.viewPoint, day, night);
       this.lastCloud = cloud;
       this.lastAlt = deg;
       this.lastEnv = now;
@@ -259,6 +287,7 @@ export class Daylight {
     return night;
   }
   follow(camera, now) {
+    this.viewPoint.copy(camera.position);
     this.sky.position.copy(camera.position);
     if (TOWER.face) TOWER.face(camera);
     this.clouds.position.copy(camera.position);

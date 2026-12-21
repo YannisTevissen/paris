@@ -78,7 +78,7 @@ export function buildDynamicProps(scene,obstacles){const T=makeTemplates(),props
  for(const s of [-1,1])for(const [x,z] of [[51,67],[15,66],[21,16],[22,49],[7,159],[66,154]])add("binG",s*x,z,Math.PI)
  // Keep live references to moving traffic. Sample the full length of long
  // objects and rotate their contact geometry with the visible mesh.
- const statics=obstacles.filter(o=>!o.soft && o.h>-14 && !(o.minY>1.3));
+ const statics=obstacles.filter(o=>!o.soft && o.h>groundHeight(o.x,o.z)-1 && !(o.minY>groundHeight(o.x,o.z)+1.3));
  const axis=new THREE.Vector3(),yawQ=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),v=new THREE.Vector3();
  const shapes={
    bike:[[0,.32,-.54,.34],[0,.35,0,.32],[0,.32,.54,.34],[0,.88,-.54,.29],[0,.84,.17,.22]],

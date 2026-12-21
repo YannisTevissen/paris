@@ -222,7 +222,7 @@ test("rider cloth deforms and settles, crash animation preserves the skin and fi
 const { actor, armSwing } = await import("../actors.js");
 const { stepVehicle } = await import("../physics.js");
 const { segment, segmentClearance } = await import("../contacts.js");
-const { groundHeight, carriageway, inPool } = await import("../terrain.js");
+const { groundHeight, carriageway, inPool, grade, baseHeight, poolGrade } = await import("../terrain.js");
 const { ringRoad } = await import("../cars.js");
 for (const kind of ["adult", "child", "dog"]) {
   test(kind + " remains solid from impact through recovery and blocks sustained throttle", () => {
@@ -279,7 +279,7 @@ test("entire traffic loop is on asphalt, six metro exits are on dry land", () =>
   for (const {
     exit: [x, z],
   } of stations)
-    assert.equal(groundHeight(x, z), 0);
+    assert.equal(baseHeight(x, z), 0, "station exit is on a sidewalk");
   assert(inPool(0, -158) && !inPool(0, -80));
 });
 test("two flights reach the garden and can be ridden in both directions", () => {
@@ -292,7 +292,7 @@ test("two flights reach the garden and can be ridden in both directions", () => 
     assert.equal(v.health, 100);
     assert.equal(v.state, "riding");
     assert(x > 0 ? v.z < -50 : v.z > -20);
-    assert.equal(v.y, x > 0 ? -13 : -1.25);
+    assert.equal(v.y, groundHeight(v.x, v.z));
   }
 });
 test("spatial lookup keeps moving actors and both sides of long walls", async () => {
@@ -309,4 +309,51 @@ test("spatial lookup keeps moving actors and both sides of long walls", async ()
     assert(list.includes(dynamic) && list[1].x === x);
   }
   assert(lookup(26, 186).includes(far));
+});
+
+test("street survey preserves the terrace, curbs, garden slopes and horizontal fountain", () => {
+  assert.equal(groundHeight(0, 26), 0);
+  assert(grade(-150, 90) < grade(150, 90) - 3);
+  for (const z of [-209, -173, -140, -117, -97])
+    for (const x of [-10, 0, 10]) assert(Math.abs(groundHeight(x, z) + 13 - poolGrade) < 1e-5);
+  for (let z = 50; z < 282; z += 0.75) {
+    assert(Math.abs(grade(43, z) - grade(43, z + 0.75)) < 0.2);
+    assert(Math.abs(groundHeight(43, z) - grade(43, z) + (carriageway(43, z) ? 0.13 : 0)) < 1e-6);
+  }
+});
+test("terrain mesh and wheels use identical heights throughout sloping triangles", async () => {
+  const { drape } = await import("../contours.js");
+  const g = drape(new THREE.PlaneGeometry(43, 54).rotateX(-Math.PI / 2).translate(-104, 0, 95));
+  const p = g.attributes.position;
+  assert(g.index.count > 300);
+  for (let i = 0; i < g.index.count; i += 3) {
+    const c = new THREE.Vector3();
+    for (let j = 0; j < 3; j++) c.add(new THREE.Vector3().fromBufferAttribute(p, g.index.getX(i + j)));
+    c.divideScalar(3);
+    assert(Math.abs(grade(c.x, c.z) - c.y) < 0.00001);
+  }
+});
+test("concert view is reachable at both columns and clears outside the plaza", () => {
+  assert.equal(activity(22.1, 65.9).concerts, true);
+  assert.equal(activity(-24, 68).concerts, true);
+  assert(!activity(0, 68));
+});
+test("the full garden descent and the riverside paths stay inside the playable world", () => {
+  for (const x of [0, 26, -26, 61, -61, 116, -116]) {
+    const s = Object.assign(createVehicle(), { x, z: -54, y: groundHeight(x, -54), yaw: Math.PI });
+    for (let i = 0; i < 3200 && s.z > -224; i++) {
+      stepVehicle(s, { throttle: 0.67, steer: 0 }, 1 / 120, groundHeight);
+      assert.equal(s.state, "riding", "unexpected reset at " + s.x + ", " + s.z);
+    }
+    assert(s.z <= -224);
+    assert.equal(s.health, 100);
+  }
+  const chair = Object.assign(createVehicle(), { x: 0, z: -71, y: groundHeight(0, -71), yaw: Math.PI });
+  for (let i = 0; i < 120; i++) stepVehicle(chair, { throttle: 1 }, 1 / 120, groundHeight);
+  for (let i = 0; i < 960; i++) stepVehicle(chair, { throttle: 0 }, 1 / 120, groundHeight);
+  assert.equal(chair.state, "riding");
+  assert(Math.abs(chair.vz) < 0.01 && chair.z > -96);
+  chair.z = -233;
+  stepVehicle(chair, {}, 1 / 120, groundHeight);
+  assert.equal(chair.state, "dead");
 });

@@ -48,13 +48,40 @@ function caster(M,parent,x,z,r,trail){const pivot=new THREE.Group();pivot.positi
 // templates that are cloned into the same spinning/swivelling groups the procedural chair used.
 // Wider freestyle chassis. Keep tyre diameter, rider and joystick at 1:1 scale.
 export const CHAIR={driveX:.355,driveR:.175,casterX:.255,casterR:.09,front:.38,rear:-.36,seat:[0,.6,-.04],edge:{side:halfTrack,front:.38,rear:-.4,air:.5},radius:.5};
-function modelledChair(gltf,rig){const root=gltf.scene;const take=n=>{const o=root.getObjectByName(n);o.removeFromParent();o.position.set(0,0,0);return o;};
+// A moulded shell, the adjustable post bracket and a fabric pouch are
+// visible at close range. They move with the backrest through seat tilt.
+function backrestDetails(shell,M){
+ const fittings=new THREE.Group();
+ shell.add(fittings);
+ shell.material=shell.material.clone();
+ shell.material.color.set("#303840");
+ shell.material.roughness=.43;
+ rbox(.37,.445,.023,.011,M.paint,fittings,0,0,-.027);
+ rbox(.092,.21,.023,.01,M.plastic,fittings,0,.148,-.046);
+ rbox(.029,.186,.018,.006,M.alu,fittings,0,.179,-.061);
+ for(const side of [-1,1]){
+   rbox(.015,.39,.022,.007,M.dark,fittings,side*.174,0,-.046);
+   for(const y of [-.173,.17])mesh(new THREE.CylinderGeometry(.008,.008,.007,6),M.alu,fittings,side*.174,y,-.06,Math.PI/2);
+   for(const y of [.087,.209])mesh(new THREE.CylinderGeometry(.006,.006,.009,6),M.alu,fittings,side*.032,y,-.057,Math.PI/2);
+ }
+ const weave=surface("fabric",[1,1],{tileSize:.15});
+ weave.color.set("#68727a");
+ rbox(.304,.21,.048,.024,weave,fittings,0,-.095,-.061);
+ rbox(.31,.039,.056,.013,M.leather,fittings,0,.004,-.066);
+ rbox(.201,.005,.006,.002,M.rimDark,fittings,0,.005,-.096);
+ rbox(.012,.036,.007,.003,M.alu,fittings,.087,-.009,-.1,0,0,.18);
+ rbox(.043,.013,.005,.002,M.badge,fittings,-.105,-.161,-.086);
+ mergeChildren(fittings);
+}
+function modelledChair(gltf,rig,M){const root=gltf.scene;const take=n=>{const o=root.getObjectByName(n);o.removeFromParent();o.position.set(0,0,0);return o;};
  const drive=take('drive_wheel'),rear=take('castor_rear'),front=take('castor_front'),forkT=take('castor_fork');// Only widen the base, upholstered panels and track. Keep hands on the controls.
  for (const part of root.children) {
    if (/^(headrest|joy|Sphere|arm|guard|footplate|grip|leg|calf)/.test(part.name)) continue;
    part.position.x*=1.285;
    part.scale.x*=1.285;
  }
+ const shell=root.getObjectByName("back_shell");
+ if(shell)backrestDetails(shell,M);
  // Head centre at (0,1.37,-.01) in the seated pose, occiput z=-.123.
  const pad=root.getObjectByName('headrest'),post=root.getObjectByName('headrest_post');
  if(pad&&post){
@@ -84,7 +111,7 @@ export function buildAvatar(scene,chairModel=null,riderModel=null){const T=textu
   screen:new THREE.MeshStandardMaterial({color:'#05070a',emissive:'#5fd0ff',emissiveIntensity:1.1,roughness:.12}),guard:new THREE.MeshStandardMaterial({color:'#20262c',roughness:.15,transparent:true,opacity:.55})};
  M.leather.color.set('#1e2228');M.fabric.color.set('#2c3138');M.paintBoth=M.paint.clone();M.paintBoth.side=THREE.DoubleSide;
  const player=new THREE.Group();scene.add(player);const rig=new THREE.Group();player.add(rig);
- let wheels=[],casters=[];if(chairModel)({wheels,casters}=modelledChair(chairModel,rig));else{
+ let wheels=[],casters=[];if(chairModel)({wheels,casters}=modelledChair(chairModel,rig,M));else{
  // Power base: sculpted shell, skirts, bumpers, lights, battery tray and wheel arches.
  rbox(.84,.22,1.2,.09,M.paint,rig,0,.43,.02);rbox(.7,.1,.82,.05,M.paint,rig,0,.56,-.02);rbox(.62,.12,.24,.05,M.paint,rig,0,.5,.56,-.35);rbox(.66,.14,.2,.05,M.paint,rig,0,.5,-.52,.3);
  rbox(.9,.06,1.26,.025,M.plastic,rig,0,.315,.02);rbox(.6,.1,.7,.03,M.dark,rig,0,.33,-.02);

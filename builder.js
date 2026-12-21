@@ -9,7 +9,7 @@ export class Builder{
  // Local frames let facade code work in its own x/y/z and land correctly in the world.
  push(x=0,y=0,z=0,ry=0){const f=new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,ry,0)),new THREE.Vector3(1,1,1));const parent=this.frames[this.frames.length-1];if(parent)f.premultiply(parent);this.frames.push(f);return this;}
  pop(){this.frames.pop();return this;}
- add(geometry,material,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,own=false){const g=own?geometry:geometry.clone();this.m.compose(this.p.set(x,y,z),this.q.setFromEuler(this.e.set(rx,ry,rz)),this.s.set(sx,sy,sz));const f=this.frames[this.frames.length-1];if(f)this.m.premultiply(f);g.applyMatrix4(this.m);let list=this.lists.get(material);if(!list){list=[];this.lists.set(material,list);}list.push(g);return g;}
+ add(geometry,material,x=0,y=0,z=0,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1,own=false){let g=own?geometry:geometry.clone();this.m.compose(this.p.set(x,y,z),this.q.setFromEuler(this.e.set(rx,ry,rz)),this.s.set(sx,sy,sz));const f=this.frames[this.frames.length-1];if(f)this.m.premultiply(f);g.applyMatrix4(this.m);if(this.deform)g=this.deform(g);let list=this.lists.get(material);if(!list){list=[];this.lists.set(material,list);}list.push(g);return g;}
  box(w,h,d,material,x=0,y=0,z=0,ry=0,rx=0,rz=0){if(w<=0||h<=0||d<=0)return null;return this.add(UNIT_BOX,material,x,y,z,rx,ry,rz,w,h,d);}
  // Box given by its min/max corners in the current frame.
  span(x0,x1,y0,y1,z0,z1,material){return this.box(x1-x0,y1-y0,z1-z0,material,(x0+x1)/2,(y0+y1)/2,(z0+z1)/2);}

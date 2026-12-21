@@ -1,3 +1,4 @@
+import { grade } from "./terrain.js";
 import * as THREE from "./vendor/three.module.js";
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -80,23 +81,34 @@ export class RideCamera {
     for (const key of ["distance", "height", "side", "lift", "fov", "reach", "iris"]) {
       this[key] += (view[key] - this[key]) * change;
     }
-    const stairs = smoothstep(Math.abs(pos.x),30,39)*(1-smoothstep(Math.abs(pos.x),61,75))*
-      smoothstep(-pos.z,5,21)*(1-smoothstep(-pos.z,48,61));
+    const stairs =
+      smoothstep(Math.abs(pos.x), 30, 39) *
+      (1 - smoothstep(Math.abs(pos.x), 61, 75)) *
+      smoothstep(-pos.z, 5, 21) *
+      (1 - smoothstep(-pos.z, 48, 61));
     const distance = this.distance + pace * 0.57 + boost * 0.18;
     const ahead = 3.45 + pace * 3.4;
     forward.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     right.set(-forward.z, 0, forward.x);
     const offset = this.side * Math.min(1, camera.aspect / 1.08);
     eye.copy(pos).addScaledVector(forward, -distance).addScaledVector(right, offset);
-    eye.y = this.elevation + this.height + 0.24 * pace + stairs*1.37;
+    eye.y = this.elevation + this.height + 0.24 * pace + stairs * 1.37;
     target
       .copy(pos)
       .addScaledVector(forward, ahead)
       .addScaledVector(right, offset * 0.65 - ahead * this.turn);
     target.y = this.elevation + 1.38 + this.pitch;
     // Keep the entire skyline in the chase shot at low speeds.
-    const towerView = smoothstep(-forward.z, .79, .98) * (1-smoothstep(Math.abs(pos.x),20,60));
-    target.y += this.lift * (1 - pace) * towerView * (1-stairs) - .68*(1-towerView) - stairs*.82;
+    const towerView = smoothstep(-forward.z, 0.79, 0.98) * (1 - smoothstep(Math.abs(pos.x), 20, 60));
+    target.y += this.lift * (1 - pace) * towerView * (1 - stairs) - 0.68 * (1 - towerView) - stairs * 0.82;
+
+    // Look down the sloping garden walk instead of pointing skyward
+    // while the chair disappears below the frame.
+    const gardens = smoothstep(-pos.z, 38, 61);
+    const rise = grade(eye.x, eye.z) - grade(pos.x, pos.z);
+    const run = grade(target.x, target.z) - grade(pos.x, pos.z);
+    eye.y += clamp(rise, -0.58, 2.85);
+    target.y += clamp(run, -0.74, 0.53) - gardens * towerView * (this.lift * (1 - pace) * 0.68 + 0.21);
 
     // Ease from the menu into the chase shot, including its initial pitch.
     this.transition = Math.min(1, this.transition + dt / 0.74);

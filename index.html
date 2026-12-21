@@ -8,7 +8,7 @@
     <title>Paris / Roue Libre</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23101718'/%3E%3Cpath d='M9 49 23 15h9L18 49zm15 0 14-34h9L33 49zm15 0 14-34h8L47 49z' fill='%23dcff4b'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="style.css?v=19" />
+    <link rel="stylesheet" href="style.css?v=20.2" />
   </head>
   <body>
     <div id="loading" role="status">
@@ -105,6 +105,13 @@
       <span id="photo-status">Preparing ray-traced scene…</span><button id="save-photo">Save PNG</button
       ><button id="exit-photo">Return / P</button>
     </div>
+    <dialog id="posters" aria-labelledby="poster-title">
+      <form method="dialog"><h2 id="poster-title">Accor Arena · Paris</h2><button aria-label="Close posters" autofocus>×</button></form>
+      <div class="triptych" role="img" aria-label="Angèle, 8–13 mars 2027. Magic System, 21 mars 2027. Simple Minds, 10 avril 2027.">
+        <span></span><span></span><span></span>
+      </div>
+      <p>Affiches originales de Roue Libre · Visuels non officiels</p>
+    </dialog>
     <dialog id="dialog" aria-labelledby="dialog-title">
       <button id="close" aria-label="Close controls">×</button>
       <h2 id="dialog-title">Controls</h2>
@@ -126,7 +133,7 @@
         <dt>C / M / P</dt>
         <dd>Switch camera, toggle map, take a ray-traced photo.</dd>
         <dt>X / D-pad ↑</dt>
-        <dd>Use the metro (M), refuel at the café (C) or start the time trial at the gallery (G).</dd>
+        <dd>Use the metro (M), refuel at the café (C) or start the time trial at the gallery (G). Use X near a Morris column to read the posters.</dd>
         <dt>R / T</dt>
         <dd>Reset the chair or advance one hour.</dd>
       </dl>
@@ -143,57 +150,60 @@
       </div>
       <nav class="places" aria-label="Start location">
         <button data-spot="parvis">Parvis</button><button data-spot="place">Place</button><button data-spot="jardins">Jardins</button>
-        <button data-spot="marches">Escaliers</button><button data-spot="kleber">Kléber</button><button data-spot="metro">Métro</button>
+        <button data-spot="marches">Escaliers</button><button data-spot="kleber">Kléber</button><button data-spot="metro">Métro</button><button data-spot="concerts">Concerts</button>
       </nav>
       <button id="challenge">Tour du Trocadéro · Time trial ↗</button>
       <button id="resume">Back to game ↗</button>
-      <footer><a href="credits.html" target="_blank" rel="noopener">© OpenStreetMap · Paris Data · IGN · Credits</a> · Build 019</footer>
+      <footer><a href="credits.html" target="_blank" rel="noopener">© OpenStreetMap · Paris Data · IGN · Credits</a> · Build 020</footer>
     </dialog>
     <div id="stick" aria-hidden="true"><i id="stick-knob"></i></div>
     <script type="importmap">
       {
         "imports": {
           "three": "./vendor/three.module.js",
-          "./atmosphere.js": "./atmosphere.js?v=19",
-          "./camera.js": "./camera.js?v=19",
-          "./lens.js": "./lens.js?v=19",
-          "./cars.js": "./cars.js?v=19",
-          "./city.js": "./city.js?v=19",
-          "./daylight.js": "./daylight.js?v=19",
-          "./dynprops.js": "./dynprops.js?v=19",
-          "./glass.js": "./glass.js?v=19",
-          "./life.js": "./life.js?v=19",
-          "./materials.js": "./materials.js?v=19",
-          "./physics.js": "./physics.js?v=19",
-          "./props.js": "./props.js?v=19",
-          "./reflections.js": "./reflections.js?v=19",
-          "./rendering.js": "./rendering.js?v=19",
+          "./atmosphere.js": "./atmosphere.js?v=20.2",
+          "./camera.js": "./camera.js?v=20.2",
+          "./lens.js": "./lens.js?v=20.2",
+          "./cars.js": "./cars.js?v=20.2",
+          "./city.js": "./city.js?v=20.2",
+          "./daylight-city.js": "./daylight-city.js?v=20.2",
+          "./daylight.js": "./daylight.js?v=20.2",
+          "./dynprops.js": "./dynprops.js?v=20.2",
+          "./glass.js": "./glass.js?v=20.2",
+          "./life.js": "./life.js?v=20.2",
+          "./materials.js": "./materials.js?v=20.2",
+          "./physics.js": "./physics.js?v=20.2",
+          "./props.js": "./props.js?v=20.2",
+          "./reflections.js": "./reflections.js?v=20.2",
+          "./rendering.js": "./rendering.js?v=20.2",
 
-          "./effects.js": "./effects.js?v=19",
-          "./lighting.js": "./lighting.js?v=19",
-          "./pavement.js": "./pavement.js?v=19",
-          "./articulation.js": "./articulation.js?v=19",
-          "./avatar.js": "./avatar.js?v=19",
-          "./builder.js": "./builder.js?v=19",
-          "./contacts.js": "./contacts.js?v=19",
-          "./matte.js": "./matte.js?v=19",
-          "./models.js": "./models.js?v=19",
-          "./play.js": "./play.js?v=19",
+          "./effects.js": "./effects.js?v=20.2",
+          "./lighting.js": "./lighting.js?v=20.2",
+          "./pavement.js": "./pavement.js?v=20.2",
+          "./articulation.js": "./articulation.js?v=20.2",
+          "./avatar.js": "./avatar.js?v=20.2",
+          "./builder.js": "./builder.js?v=20.2",
+          "./contacts.js": "./contacts.js?v=20.2",
+          "./matte.js": "./matte.js?v=20.2",
+          "./models.js": "./models.js?v=20.2",
+          "./play.js": "./play.js?v=20.2",
 
-          "./ragdoll.js": "./ragdoll.js?v=19",
+          "./ragdoll.js": "./ragdoll.js?v=20.2",
 
 
-          "./stunts.js": "./stunts.js?v=19",
-          "./trees.js": "./trees.js?v=19",
-          "./weather.js": "./weather.js?v=19",
-          "./district.js": "./district.js?v=19",
-          "./actors.js": "./actors.js?v=19",
-          "./geodata.js": "./geodata.js?v=19",
-          "./terrain.js": "./terrain.js?v=19",
-          "./trocadero.js": "./trocadero.js?v=19"
+          "./stunts.js": "./stunts.js?v=20.2",
+          "./trees.js": "./trees.js?v=20.2",
+          "./weather.js": "./weather.js?v=20.2",
+          "./district.js": "./district.js?v=20.2",
+          "./actors.js": "./actors.js?v=20.2",
+          "./geodata.js": "./geodata.js?v=20.2",
+          "./levels.js": "./levels.js?v=20.2",
+          "./contours.js": "./contours.js?v=20.2",
+          "./terrain.js": "./terrain.js?v=20.2",
+          "./trocadero.js": "./trocadero.js?v=20.2"
         }
       }
     </script>
-    <script type="module" src="game.js?v=19"></script>
+    <script type="module" src="game.js?v=20.2"></script>
   </body>
 </html>

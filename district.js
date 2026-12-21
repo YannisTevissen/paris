@@ -12,6 +12,7 @@ export function shelter(x, z) {
   return Math.abs(x) > 27.7 && Math.abs(x) < 35.5 && Math.abs(z - (x > 0 ? 35.6 : 35.05)) < 1.9;
 }
 export function activity(x, z) {
+  if ((Math.abs(x) - 26) ** 2 + (z - 68) ** 2 < 25) return { concerts: true, text: "Voir les affiches" };
   const i = stations.findIndex((s) => Math.abs(s.z - z) < 1.25 && Math.abs(s.x - x - 0.88) < 2.78);
   if (i >= 0) {
     const to = stations[(i + 1) % stations.length];

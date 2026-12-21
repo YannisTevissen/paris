@@ -1,3 +1,4 @@
+import { carriageway } from "./terrain.js";
 // One ground grid for tyres, spray and the wetness shader. The second channel
 // holds the stationary lanterns' falloff, even outside the dynamic light budget.
 import * as THREE from "./vendor/three.module.js";
@@ -71,9 +72,9 @@ export function surfaceAt(x, z, basin, ground, feature) {
   const ax = Math.abs(x),
     az = Math.abs(z);
   if (basin) return { grip: 0.62, rolling: 1.05, wet: 1, rough: 0.12 };
-  if (feature > ground + 0.015 && feature > 0) return { grip: 1, rolling: 0, wet: 0, rough: 0.08 };
+  if (feature > ground + 0.015) return { grip: 1, rolling: 0, wet: 0, rough: 0.08 };
   if (ax > 50 && z < -50) return { grip: 0.74, rolling: 0.45, wet: 0, rough: 0.8 };
-  const cobble = ground === -0.13;
+  const cobble = carriageway(x,z);
   const wet = wetness(x, z);
   return {
     grip: (cobble ? 0.88 : 1) * (1 - 0.24 * wet - 0.31 * pavement.weatherFilm.value.z),

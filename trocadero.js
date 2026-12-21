@@ -3,7 +3,8 @@ import { clone } from "./vendor/jsm/utils/SkeletonUtils.js";
 import { Builder } from "./builder.js";
 import { map } from "./geodata.js";
 import { segment } from "./contacts.js";
-import { groundHeight, steps, gardenY, carriageway } from "./terrain.js";
+import { drape } from "./contours.js";
+import { grade, baseHeight, poolGrade, groundHeight, steps, gardenY, carriageway } from "./terrain.js";
 import { parkTexture, surface } from "./materials.js";
 const { PI } = Math;
 function footprint([outline, ...holes]) {
@@ -119,19 +120,30 @@ function interior(B, M, obstacles, side, x, z, w, h) {
   B.pop();
 }
 function buildings(B, M, obstacles, { spec, pane, pick, facade, rand }) {
-  const travertine = surface("concrete", [1, 1], { tileSize: 6.5, macro: 0.065, grime: 0.72, streaks: 0.19 });
-  travertine.color.setRGB(1.82, 1.63, 1.34);
-  travertine.normalScale.set(0.23, 0.23);
+  const travertine = surface("concrete", [1, 1], {
+    tileSize: 4.8,
+    macro: 0.08,
+    grime: 0.85,
+    streaks: 0.126,
+    courses: true,
+  });
+  travertine.color.setRGB(1.68, 1.53, 1.31);
+  travertine.normalScale.set(0.115, 0.115);
   const bronze = new THREE.MeshStandardMaterial({ color: "#514637", metalness: 0.63, roughness: 0.36 });
   for (const [h, ring, front, palace] of map.buildings) {
     const outline = [],
       stone = palace ? travertine : pick(M.stone);
-    const base = Math.min(-0.3, ...ring.map(([x, z]) => groundHeight(x, z) - 0.35));
+    const foot = ring.map(([x, z]) => groundHeight(x, z));
+    const elevation = palace ? 0 : foot.reduce((a, b) => a + b) / foot.length;
+    const base = Math.min(-0.3, Math.min(...foot) - elevation - 0.55);
+    B.push(0, elevation, 0);
     const floors = Math.max(2, Math.min(6, Math.round((h - 5) / 3.12)));
     const S = spec(12, { floors, stone, paint: pick(M.paints), door: pick(M.doors) });
     const top = palace ? h : Math.min(S.cornice, Math.max(h - 1.6, 4));
     const wall = (x, z, u, v, r = 0.09) =>
-      obstacles.push(segment({ label: palace ? "Palais de Chaillot" : "Façade", h: h + 1 }, x, z, u, v, r));
+      obstacles.push(
+        segment({ label: palace ? "Palais de Chaillot" : "Façade", h: elevation + h + 1 }, x, z, u, v, r)
+      );
     edges(ring, (x, z, u, v, L, ry, i) => {
       const X = (x + u) / 2,
         Z = (z + v) / 2,
@@ -244,6 +256,7 @@ function buildings(B, M, obstacles, { spec, pane, pick, facade, rand }) {
     });
     extrude(B, stone, [outline], base, top);
     if (!palace) extrude(B, M.slate, [outline], top, Math.max(h, top + 0.48));
+    B.pop();
   }
 }
 function roads(B, M) {
@@ -255,6 +268,37 @@ function roads(B, M) {
         B.box(L + 0.03, 0.15, 0.22, M.granite, (x + u) / 2, -0.073, (z + v) / 2, ry)
       );
   }
+  // Gully grates follow the actual carriageway edge, with the longer
+  // side parallel to the kerb. Sample both sides to reject median slivers.
+  let distance = 0;
+  for (const polygon of map.roads)
+    for (const ring of polygon)
+      edges(ring, (x, z, u, v, L, ry) => {
+        distance += L;
+        if (distance < 24 || L < 1.4) return;
+        const dx = (v - z) / L,
+          dz = (x - u) / L;
+        for (const dir of [-1, 1]) {
+          const X = (x + u) / 2 + dir * 0.39 * dx,
+            Z = (z + v) / 2 + dir * 0.39 * dz;
+          if (!carriageway(X, Z) || carriageway(X - dir * 0.85 * dx, Z - dir * 0.85 * dz)) continue;
+          B.add(new THREE.PlaneGeometry(0.72, 0.41), M.drain, X, -0.112, Z, -PI / 2, 0, -ry);
+          if (distance > 29 && carriageway(X + dir * 2.35 * dx, Z + dir * 2.35 * dz)) {
+            B.add(
+              new THREE.PlaneGeometry(0.79, 0.79),
+              M.manhole,
+              X + dir * 2.35 * dx,
+              -0.108,
+              Z + dir * 2.35 * dz,
+              -PI / 2,
+              0,
+              -ry
+            );
+          }
+          distance = 0;
+          break;
+        }
+      });
   // Perpendicular stripes at the pedestrian refuges and radial avenues.
   for (const [x, z, a] of [
     [-30, 95, 0],
@@ -329,7 +373,7 @@ function relief(B, M, obstacles, rails) {
     B.box(0.26, 13, 0.1, M.trim, x, -6.5, -50);
     // Retaining face under the outer path. Keep the top beneath the higher side.
     for (let z = -49.5; z < 12; z++) {
-      const h = Math.max(groundHeight(73, z), groundHeight(71, z)) - 0.07;
+      const h = Math.max(baseHeight(73, z), baseHeight(71, z)) - 0.07;
       B.span(x - 0.1, x + 0.1, -13, h, z - 0.5, z + 0.5, M.stone[1]);
     }
     // Cheek walls and seats belong to the steps, with no free-standing trick ramps.
@@ -340,10 +384,10 @@ function relief(B, M, obstacles, rails) {
     ledge(39 * s, -58, 39 * s, -74, -13, -12.49, 0.55);
   }
   ledge(-36, -35.35, 36, -35.35, -13, -0.46, 0.72);
-  band(-246, 246, -35.35, -50, -13, M.gravel);
+  band(-36, 36, -35.35, -50, -13, M.gravel);
   band(-246, 246, -50, -347, -13, M.gravel);
-  const turf = new THREE.MeshStandardMaterial({ map: parkTexture(), roughness: 0.98, color: "#b3c58a" });
-  const hedge = new THREE.MeshStandardMaterial({ map: parkTexture(), roughness: 0.96, color: "#889752" });
+  const turf = new THREE.MeshStandardMaterial({ map: parkTexture(), roughness: 0.98, color: "#a7aa8a" });
+  const hedge = new THREE.MeshStandardMaterial({ map: parkTexture(), roughness: 0.96, color: "#718058" });
   for (const s of [-1, 1])
     for (const [x, z, d] of [
       [17, -165, 94],
@@ -380,20 +424,38 @@ function relief(B, M, obstacles, rails) {
       const t = (i + 0.5) / n,
         x = ax + (bx - ax) * t,
         z = az + (bz - az) * t;
-      B.box(ax === bx ? 0.53 : 3.34, 1.08, az === bz ? 0.53 : 3.34, M.stone[1], x, groundHeight(x, z) + 0.48, z);
+      B.box(ax === bx ? 0.53 : 3.34, 1.08, az === bz ? 0.53 : 3.34, M.stone[1], x, baseHeight(x, z) + 0.48, z);
     }
   }
 }
 function fountain(scene, B, M, obstacles, rails) {
   const water = new THREE.MeshPhysicalMaterial({
-    color: "#3c8d94",
-    roughness: 0.19,
+    color: "#235a60",
+    roughness: 0.14,
     metalness: 0.31,
     clearcoat: 0.65,
   });
+  const clock = { value: 0 };
+  water.onBeforeCompile = (shader) => {
+    shader.uniforms.seconds = clock;
+    shader.vertexShader =
+      "varying vec2 basin;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n basin=position.xz;");
+    shader.fragmentShader =
+      "varying vec2 basin;uniform float seconds;\n" +
+      shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+      vec2 uv=basin+vec2(seconds*.46,seconds*.27);
+      float chop=sin(uv.x*4.2+uv.y*3.)+.69*sin(uv.x*7.4-uv.y*2.6);
+      float fade=1.-smoothstep(.06,.32,length(fwidth(basin)));
+      vec2 ripple=vec2(chop+.47*cos(uv.y*22.+chop)*fade,cos(uv.y*9.+chop*1.52)+.62*sin(uv.x*14.+uv.y*17.)*fade);
+      normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x*.029,0.,ripple.y*.037));`
+      );
+  };
   B.add(new THREE.ShapeGeometry(footprint([map.basin])), water, 0, -12.86, 0, -PI / 2);
   edges(map.basin, (x, z, u, v, L, ry) => {
-    const h = -12.58,
+    const h = -12.58 + poolGrade,
       id = L > 9 ? "bassin-" + rails.length : null;
     if (id) rails.push({ id, ax: x, az: z, bx: u, bz: v, height: h });
     const ob = segment({ h, railId: id, label: "Fontaine de Varsovie" }, x, z, u, v, 0.24);
@@ -414,7 +476,7 @@ function fountain(scene, B, M, obstacles, rails) {
       z = -119 - Math.floor(i / 10) * 3;
     const path = [];
     B.cyl(0.31, 0.41, 0.76, M.iron, x, -12.64, z, 12, -0.41);
-    obstacles.push({ x, z, radius: 0.4, w: 0.8, d: 0.8, h: -12.25, label: "Jet de la fontaine" });
+    obstacles.push({ x, z, radius: 0.4, w: 0.8, d: 0.8, h: -12.25 + poolGrade, label: "Jet de la fontaine" });
     for (let j = 0; j <= 32; j++) {
       const t = j / 32,
         y = -12.33 + 4 * t * (1 - t) * (9 + Math.floor(i / 10) * 1.6) - 0.54 * t;
@@ -435,14 +497,15 @@ function fountain(scene, B, M, obstacles, rails) {
   mist.userData.static = true;
   scene.add(mist);
   return (t) => {
-    mist.position.y = 0.09 * Math.sin(t * 7);
+    clock.value = t;
+    mist.position.y = poolGrade + 0.09 * Math.sin(t * 7);
     mist.position.x = 0.17 * Math.sin(t * 5);
     mist.material.opacity = 0.46 + 0.09 * Math.sin(t * 4.5);
   };
 }
 function monuments(B, M, obstacles) {
   const bronze = new THREE.MeshStandardMaterial({ color: "#43564b", metalness: 0.67, roughness: 0.43 });
-  B.push(0.2, 0, 115.5, PI);
+  B.push(0.2, grade(0.2, 115.5), 115.5, PI);
   for (const [w, d, y, h] of [
     [5, 7.8, 0, 0.18],
     [4.5, 7.3, 0.18, 0.23],
@@ -486,14 +549,16 @@ function monuments(B, M, obstacles) {
   oval(0, 9.99, -0.01, 0.31, 0.053, 0.29);
   oval(0, 6.64, -2.16, 0.22, 1.26, 0.27, 0.25);
   B.pop();
-  obstacles.push({ x: 0.2, z: 115.5, w: 4.15, d: 6.86, h: 10, label: "Monument Foch" });
+  obstacles.push({ x: 0.2, z: 115.5, w: 4.15, d: 6.86, h: 10 + grade(0.2, 115.5), label: "Monument Foch" });
   for (const s of [-1, 1])
     for (const z of [18.8, 29.5, 40.3, 51.1]) {
       const x = s > 0 ? 23.65 : -22.6;
+      B.push(0, grade(x, z), 0);
       B.box(2.39, 0.24, 2.45, M.granite, x, 0.12, z);
       B.box(2.09, 1.57, 2.11, M.plaster, x, 1.02, z);
       B.box(2.19, 0.12, 2.21, M.stone[1], x, 1.86, z);
-      obstacles.push({ x, z, w: 2.26, d: 2.27, h: 5.68, label: "Statue" });
+      obstacles.push({ x, z, w: 2.26, d: 2.27, h: 5.68 + grade(x, z), label: "Statue" });
+      B.pop();
     }
 }
 // Bake a single pose per figure. No additional animated skeletons in the frame loop.
@@ -523,18 +588,44 @@ export function gildedFigures(scene, models, clips) {
           a.setXYZ(k, v.x, v.y, v.z);
         }
         geo.computeVertexNormals();
-        B.add(geo, gold, s > 0 ? 23.65 : -22.6, 1.92, z, 0, -s * 1.29, 0, 1.89, 1.89, 1.89, true);
+        B.add(
+          geo,
+          gold,
+          s > 0 ? 23.65 : -22.6,
+          1.92 + grade(23 * s, z),
+          z,
+          0,
+          -s * 1.29,
+          0,
+          1.89,
+          1.89,
+          1.89,
+          true
+        );
       });
     }
   B.build(scene);
 }
 export function buildTrocadero(scene, B, M, obstacles, helpers) {
   const rails = [];
+  const start = obstacles.length;
+  B.deform = drape;
   relief(B, M, obstacles, rails);
   roads(B, M);
+  B.deform = null;
+  for (const ob of obstacles.slice(start)) {
+    if (ob.label === "Haie" || ob.railId) ob.terrainOffset = grade(ob.x, ob.z);
+    ob.h += grade(ob.x, ob.z);
+  }
+  for (const r of rails) {
+    r.height += grade((r.ax + r.bx) * 0.5, (r.az + r.bz) * 0.5);
+    r.terrainOffset = grade((r.ax + r.bx) * 0.5, (r.az + r.bz) * 0.5);
+  }
   buildings(B, M, obstacles, helpers);
   monuments(B, M, obstacles);
+  B.push(0, poolGrade, 0);
   const update = fountain(scene, B, M, obstacles, rails);
+  B.pop();
   const trees = map.trees.map(([x, z], i) => ({
     x,
     z,
@@ -547,7 +638,8 @@ export function buildTrocadero(scene, B, M, obstacles, helpers) {
   // Continue the allées beyond the playable area to soften the riverbank.
   for (let i = 0; i < 94; i++) {
     const x = (i % 2 ? 1 : -1) * (26 + helpers.rand() * 206);
-    trees.push({ x, z: -245 - helpers.rand() * 85, scale: 1.14 + helpers.rand() * 0.48, y: -13, lite: true });
+    const z = -245 - helpers.rand() * 85;
+    trees.push({ x, z, scale: 1.14 + helpers.rand() * 0.48, y: groundHeight(x, z), lite: true });
   }
   return { rails, trees, update };
 }

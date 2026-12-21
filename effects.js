@@ -1,3 +1,4 @@
+import { groundHeight, grade } from "./terrain.js";
 import * as THREE from "./vendor/three.module.js";
 
 // A soft contact patch and two darker tyre contacts. Fade as the chair leaves
@@ -121,5 +122,62 @@ export function tyreMarks(scene) {
       position.needsUpdate = born.needsUpdate = true;
     }
     prev = next;
+  };
+}
+
+// One draw for the soft shadow under each pedestrian or dog. Near the camera
+// a pair of tighter shadows follows the animated ankles, fading on the upswing.
+export function crowdShadows(scene, obstacles) {
+  const actors = obstacles.filter((o) => o.actor);
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d"),
+    grad = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+  grad.addColorStop(0, "rgba(9,8,7,.54)");
+  grad.addColorStop(0.38, "rgba(8,7,7,.32)");
+  grad.addColorStop(1, "rgba(6,5,4,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const mat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(c),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+  mat.userData.ground = true;
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, actors.length * 3);
+  mesh.userData.static = true;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  const m = new THREE.Matrix4(),
+    v = new THREE.Vector3(),
+    scale = new THREE.Vector3();
+  function patch(x, z, w, d, a) {
+    const y = groundHeight(x, z);
+    m.makeRotationY(a).scale(scale.set(w, 1, d));
+    for (const i of [0, 8]) {
+      const dx = m.elements[i] * 0.5,
+        dz = m.elements[i + 2] * 0.5;
+      m.elements[i + 1] = grade(x + dx, z + dz) - grade(x - dx, z - dz);
+    }
+    mesh.setMatrixAt(mesh.count++, m.setPosition(x, y + 0.012, z));
+  }
+  return (p) => {
+    mesh.count = 0;
+    for (const o of actors) {
+      const dist = (o.x - p.x) ** 2 + (o.z - p.z) ** 2;
+      if (dist > 10000) continue;
+      const len = Math.hypot(o.bx - o.ax, o.bz - o.az);
+      patch(o.x, o.z, o.radius * 3.6, o.radius * 3.9 + len * 1.35, Math.atan2(o.bx - o.ax, o.bz - o.az));
+      if (dist > 490 || len > 0.24) continue;
+      for (const foot of o.feet) {
+        foot.getWorldPosition(v);
+        const weight = 1 - Math.min(1, Math.max(0, (v.y - groundHeight(v.x, v.z) - 0.13) * 4));
+        if (weight > 0) patch(v.x, v.z, weight * 0.31, weight * 0.46, o.heading);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   };
 }

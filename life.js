@@ -284,11 +284,36 @@ function crowd(scene, obstacles, models, clips) {
       sex = g.userData.sex || "m",
       C = clips[sex] || {};
     const body = cloneSkinned(g.scene);
+    // Keep the head textures intact. Tint only the fabric in the body atlas,
+    // preserving warm skin tones (hands and bare arms) and deep shoe leather.
+    const dye = new THREE.Color(
+      ["#95abc2", "#b7a18d", "#718486", "#d4b8ab", "#889b80", "#8c7990", "#bb837b", "#868c9d", "#c3c4c6"][mi % 9]
+    );
     body.traverse((o) => {
       o.userData.static = true;
       if (o.isMesh) {
         o.castShadow = o.receiveShadow = true;
         o.frustumCulled = false;
+        if (/_body$/.test(o.material.name)) {
+          const mat = (o.material = o.material.clone());
+          mat.roughness = 0.91;
+          mat.metalness = 0;
+          mat.onBeforeCompile = (shader) => {
+            shader.uniforms.fabricDye = { value: dye };
+            shader.fragmentShader =
+              "uniform vec3 fabricDye;\n" +
+              shader.fragmentShader.replace(
+                "#include <map_fragment>",
+                `#include <map_fragment>
+              vec3 src=diffuseColor.rgb;
+              float skin=smoothstep(.04,.14,src.r-src.b)*step(src.b,src.g)*step(src.g,src.r);
+              float lum=dot(src,vec3(.2126,.7152,.0722));
+              float weight=(1.-skin)*smoothstep(.012,.065,lum);
+              diffuseColor.rgb=mix(src,(src*.58+lum*fabricDye*1.01),weight);
+            `
+              );
+          };
+        }
       }
     });
     scene.add(body);
@@ -337,6 +362,7 @@ function crowd(scene, obstacles, models, clips) {
     if (!a || p.cur === a) return;
     a.reset();
     a.time = rand() * a.getClip().duration;
+    a.timeScale = name === "walk" ? 1 : 0.87 + rand() * 0.24;
     a.play();
     if (p.cur) p.cur.crossFadeTo(a, fade, false);
     p.cur = a;
@@ -390,7 +416,7 @@ function crowd(scene, obstacles, models, clips) {
     const p = spawn("sit", { state: "idle", idle: "sit" });
     p.yaw = b.yaw;
     p.x = b.x + Math.sin(b.yaw) * -0.12 + (i % 2 ? 0.4 : -0.4) * Math.cos(b.yaw);
-    p.z = b.z + Math.cos(b.yaw) * -0.12;
+    p.z = b.z + Math.cos(b.yaw) * -0.12 - (i % 2 ? 0.4 : -0.4) * Math.sin(b.yaw);
     play(p, "sit", 0);
   }
   for (const p of people) {
@@ -497,8 +523,10 @@ function crowd(scene, obstacles, models, clips) {
             a.needsUpdate = true;
           }
         }
-        if (d < 95 || !p.sampled) {
-          p.mixer.update(dt);
+        p.elapsed = (p.elapsed ?? 0) + dt;
+        if (d < 46 || !p.sampled || p.elapsed > (d < 100 ? 0.06 : 0.18)) {
+          p.mixer.update(p.elapsed);
+          p.elapsed = 0;
           p.sampled = true;
           // Glance at the chair when it is close: head turns toward it within a natural range.
           const target =

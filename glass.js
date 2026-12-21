@@ -51,10 +51,13 @@ vec3 roomColor(){
   c=mix(c,cloth*(lit>.5?vec3(1.,.78,.5)*.75:vec3(.22)),a);}
 
  vec3 interior=mix(c*.075,c*lamp*(1.9+warm*2.6),lit);
- return mix(mix(c*.7,interior,nightLight),distant,lod);
+ float edge=min(min(vPaneUv.x,1.-vPaneUv.x),min(vPaneUv.y,1.-vPaneUv.y));
+ vec3 transmitted=mix(c*.30,interior*.79,nightLight);
+ transmitted*=.58+.42*smoothstep(0.,.085,edge);
+ return mix(transmitted,distant,lod);
 }`;
 let shared=null;
-export function glassMaterial(){if(shared)return shared;const m=new THREE.MeshStandardMaterial({color:'#0b0d0e',roughness:.18,metalness:0,envMapIntensity:1.15});
+export function glassMaterial(){if(shared)return shared;const m=new THREE.MeshStandardMaterial({color:'#0b0d0e',roughness:.134,metalness:.1,envMapIntensity:1.68});
  m.onBeforeCompile=s=>{s.uniforms.nightLight=pavement.nightLight;
   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aRoom;attribute vec4 aWin;attribute vec2 aApartment;flat out vec2 vApartment;varying vec2 vPaneUv;flat out vec4 vRoom;flat out vec4 vWin;varying vec3 vGlassWorld;varying vec3 vGlassNormal;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvPaneUv=uv;vRoom=aRoom;vWin=aWin;vApartment=aApartment;vGlassWorld=(modelMatrix*vec4(transformed,1.)).xyz;vGlassNormal=normalize(mat3(modelMatrix)*objectNormal);');
   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+ROOM_GLSL).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.62,smoothstep(22.,58.,distance(cameraPosition,vGlassWorld)));').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=roomColor()*1.35;');

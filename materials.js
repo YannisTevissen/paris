@@ -12,7 +12,7 @@ const TILE={stone:4,concrete:4,asphalt:4,limestone:5,fabric:.65,leather:.5,cobbl
 const KINDS=['concrete','asphalt','limestone','fabric','leather','cobble','bark','slate','granite','gravel'];
 export const sunUniform={value:new THREE.Vector3(.6,.35,.7).normalize()},sunLevel={value:1};
 // Shared by every wet ground material; filled each frame by reflections.js.
-export const reflectionUniforms={tReflect:{value:null},reflectMatrix:{value:new THREE.Matrix4()},reflectStrength:{value:0}};
+export const reflectionUniforms={tReflect:{value:null},reflectMatrix:{value:new THREE.Matrix4()},reflectStrength:{value:0},reflectPlane:{value:new THREE.Vector4()}};
 export async function preparePBR(){const loader=new THREE.TextureLoader();let done=0;await Promise.all(KINDS.map(async kind=>{try{const maps=await Promise.all(['color','normal','roughness'].map(channel=>loader.loadAsync('./assets/'+kind+'-'+channel+'.jpg')));maps.forEach((t,i)=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(i===0)t.colorSpace=THREE.SRGBColorSpace;});scanned.set(kind,maps);}catch(e){console.warn('Material fallback:',kind);}done++;const node=document.getElementById('load-status');if(node)node.textContent='Loading scanned surfaces · '+done+'/'+KINDS.length;}));}
 export function worldUV(geometry,tileSize=4){const p=geometry.attributes.position,n=geometry.attributes.normal,uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){const ax=Math.abs(n.getX(i)),ay=Math.abs(n.getY(i)),az=Math.abs(n.getZ(i));uv[i*2]=(ax>ay&&ax>az?p.getZ(i):p.getX(i))/tileSize;uv[i*2+1]=(ay>ax&&ay>az?p.getZ(i):p.getY(i))/tileSize;}geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));}
 
@@ -74,17 +74,18 @@ void ntSetup(vec2 uv){
  #endif
 #endif
 }`;
-export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)};if(o.noTile!==false)defines.NT_TILE='';if(o.slabs){defines.NT_SLABS=`vec2(${o.slabs[0].toFixed(3)},${o.slabs[1].toFixed(3)})`;defines.NT_JOINT=(o.joint??.012).toFixed(4);defines.NT_TILE='';}if(o.wet)defines.NT_WET=o.wet.toFixed(3);if(o.reflect)defines.NT_REFLECT='';
+export const shadeMap={value:null};
+export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)};if(o.noTile!==false)defines.NT_TILE='';if(o.slabs){defines.NT_SLABS=`vec2(${o.slabs[0].toFixed(3)},${o.slabs[1].toFixed(3)})`;defines.NT_JOINT=(o.joint??.012).toFixed(4);defines.NT_TILE='';}if(o.wet)defines.NT_WET=o.wet.toFixed(3);if(o.courses)defines.NT_COURSES='';if(o.ground||o.reflect)defines.NT_SHADE='';if(o.reflect)defines.NT_REFLECT='';
  const macro=(o.macro??0).toFixed(3),grime=(o.grime??0).toFixed(3),streaks=(o.streaks??0).toFixed(3),slabTint=(o.slabTint??.18).toFixed(3),base=(o.base??0).toFixed(3);
  m.defines={...(m.defines||{}),...defines};
- m.onBeforeCompile=shader=>{if(o.reflect)Object.assign(shader.uniforms,reflectionUniforms,pavement);
+ m.onBeforeCompile=shader=>{shader.uniforms.ntShade=shadeMap;if(o.reflect)Object.assign(shader.uniforms,reflectionUniforms,pavement);
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vNtWorld;varying vec3 vNtNormal;').replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
  vec4 ntW4=vec4(transformed,1.);
  #ifdef USE_INSTANCING
  ntW4=instanceMatrix*ntW4;
  #endif
  ntW4=modelMatrix*ntW4;vNtWorld=ntW4.xyz;vNtNormal=normalize(mat3(modelMatrix)*objectNormal);`);
-  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+NOISE_GLSL+(o.reflect?'\nuniform sampler2D tReflect;uniform mat4 reflectMatrix;uniform float reflectStrength;':'')).replace('#include <map_fragment>',`
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+NOISE_GLSL+'\nuniform sampler2D ntShade;'+(o.reflect?'\nuniform sampler2D tReflect;uniform mat4 reflectMatrix;uniform float reflectStrength;uniform vec4 reflectPlane;':'')).replace('#include <map_fragment>',`
 #if defined(USE_MAP)
  ntSetup(vMapUv);
 #elif defined(USE_NORMALMAP)
@@ -105,7 +106,23 @@ export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)}
  {vec2 wp=ntPlane();
  float macro=ntFbm(wp*.07)*.65+ntFbm(wp*.31)*.35;diffuseColor.rgb*=1.+${macro}*(macro*2.-1.);
  diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,1.,.93),${macro}*2.*ntNoise(wp*.019));
+ #ifdef NT_SHADE
+ float skyAccess=texture2D(ntShade,vNtWorld.xz/672.+.5).r;
+ diffuseColor.rgb*=mix(vec3(.94,.965,1.)*skyAccess,vec3(1.),skyAccess*.27);
+ #endif
  float vertical=1.-abs(vNtNormal.y);
+ #ifdef NT_COURSES
+ // Compress the albedo of the raw concrete scan for dressed limestone.
+ // Keep its pores, small inclusions and streaks at a much lower contrast.
+ diffuseColor.rgb=mix(diffuse*.314,diffuseColor.rgb,.175);
+ vec2 course=wp/vec2(1.34,.49);
+ course.x+=.5*mod(floor(course.y),2.);
+ vec2 gap=min(fract(course),1.-fract(course))*vec2(1.34,.49);
+ float patina=ntNoise(floor(course)*5.71);
+ float aa=max(.0025,fwidth(wp.y)*.65+fwidth(wp.x)*.22);
+ float joint=(1.-smoothstep(.0,.006+aa,min(gap.x,gap.y)))*min(1.,.009/aa);
+ diffuseColor.rgb*=1.+vertical*(.105*(patina-.5)-.28*joint);
+ #endif
  float h=vNtWorld.y-${base};
  diffuseColor.rgb*=1.-vertical*${grime}*.2*(1.-smoothstep(0.,1.6,h))*(.75+.25*ntNoise(wp*vec2(1.7,.3)));
  diffuseColor.rgb*=1.-vertical*${streaks}*smoothstep(.55,.95,ntNoise(vec2(wp.x*2.3,wp.y*.09)))*(.6+.4*ntNoise(wp*vec2(9.,.8)));
@@ -142,11 +159,12 @@ export function enhance(m,o={}){const defines={NT_FREQ:(o.freq??.55).toFixed(3)}
  vec2 ripples=sin(vNtWorld.xz*vec2(16.7,23.2)+waterClock*vec2(1.7,-2.1)+vNtWorld.zx*5.);
  vec2 ruv=rc.xy/max(rc.w,.001)+ntDistort*mix(.023,.007,ntWet)+.00085*ripples*ntWet;
  vec2 bounds=smoothstep(vec2(0.),vec2(.045),min(ruv,1.-ruv));
- float lod=mix(3.2,.65,ntWet)+length(ntDistort)*2.;
+ float lod=mix(4.,1.24,ntWet)+length(ntDistort)*2.;
  vec3 refl=textureLod(tReflect,clamp(ruv,.001,.999),lod).rgb;
  float fres=.025+.975*pow(1.-saturate(dot(normalize(normal),normalize(vViewPosition))),5.);
- float w=reflectStrength*bounds.x*bounds.y*mix(.24*fres*(1.-roughnessFactor),.12+.78*fres,ntWet);
- outgoingLight+=diffuseColor.rgb*vec3(1.,.51,.19)*ntPool*1.25;
+ float agreement=1.-smoothstep(.065,.42,abs(dot(reflectPlane,vec4(vNtWorld,1.))));
+ float w=reflectStrength*agreement*bounds.x*bounds.y*ntWet*(.045+.76*fres);
+ outgoingLight+=diffuseColor.rgb*vec3(1.,.51,.19)*ntPool*.70;
  outgoingLight=mix(outgoingLight,refl,clamp(w,0.,.9));
 }
 #endif

@@ -1,3 +1,4 @@
+import {groundHeight} from "./terrain.js";
 import * as THREE from './vendor/three.module.js';
 import {Builder} from './builder.js';
 import {surface,leafTexture,decalTexture,sunUniform,sunLevel} from './materials.js';
@@ -11,7 +12,7 @@ function treeVariants(){if(variants)return variants;variants=PLANE_TREES.map(([p
   o.bark.tint=0xd8d3c4;o.leaves.tint=tint;o.leaves.count=Math.max(4,Math.round(o.leaves.count*.85));o.branch.start[1]=Math.max(o.branch.start[1],.38);t.generate();
   const box=new THREE.Box3().setFromObject(t);const bm=t.branchesMesh.material,lm=t.leavesMesh.material;
   const bark=new THREE.MeshStandardMaterial({map:bm.map,normalMap:bm.normalMap,aoMap:bm.aoMap,roughnessMap:bm.roughnessMap,color:bm.color,roughness:.95});
-  const leaf=new THREE.MeshStandardMaterial({map:lm.map,color:lm.color,side:THREE.DoubleSide,alphaTest:lm.alphaTest,roughness:.75,dithering:true});
+  const leaf=new THREE.MeshStandardMaterial({map:lm.map,color:lm.color.clone().multiply(new THREE.Color(.94,.83,.94)),side:THREE.DoubleSide,alphaTest:lm.alphaTest,roughness:.75,dithering:true});
   const wind=lm.onBeforeCompile;leaf.onBeforeCompile=(sh,r)=>{wind(sh,r);
    // ez-tree's sway replaces project_vertex and drops the instance transform: put it back.
    sh.vertexShader=sh.vertexShader.replace('vec4 mvPosition = vec4(transformed, 1.0);','vec4 mvPosition = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n mvPosition = instanceMatrix * mvPosition;\n#endif');sh.uniforms.uWindStrength.value.set(.25,0,.25);leaf.userData.shader=sh;};leaf.customProgramCacheKey=()=>'ez-leaves';
@@ -33,12 +34,12 @@ function limb(curve,r0,r1,seg=8,radial=7){const frames=curve.computeFrenetFrames
  for(let i=0;i<seg;i++)for(let j=0;j<radial;j++){const a=i*(radial+1)+j,b=a+radial+1;idx.push(a,b,a+1,b,b+1,a+1);}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);return g;}
 
-function leafMaterial(){const m=new THREE.MeshStandardMaterial({map:leafTexture(),alphaTest:.42,side:THREE.DoubleSide,roughness:.72,vertexColors:true});
+function leafMaterial(){const m=new THREE.MeshStandardMaterial({map:leafTexture(),color:0x938569,alphaTest:.42,side:THREE.DoubleSide,roughness:.72,vertexColors:true});
  m.onBeforeCompile=s=>{s.uniforms.sunDir=sunUniform;s.uniforms.sunLevel=sunLevel;
   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vLeafWorld;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvLeafWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vLeafWorld;uniform vec3 sunDir;uniform float sunLevel;')
    .replace('#include <alphatest_fragment>','float leafDist=length(vLeafWorld-cameraPosition);if(diffuseColor.a<mix(.42,.16,smoothstep(12.,90.,leafDist)))discard;')
-   .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{vec3 V=normalize(vLeafWorld-cameraPosition);float back=pow(max(dot(V,normalize(sunDir)),0.),3.);totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.85,.55)*(back*1.4+.08)*sunLevel;}');};
+   .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n{vec3 V=normalize(vLeafWorld-cameraPosition);float back=pow(max(dot(V,normalize(sunDir)),0.),3.);totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.85,.55)*(back*.48+.035)*sunLevel;}');};
  m.customProgramCacheKey=()=>'leaf-v1';m.userData.attributes=['color'];return m;}
 
 // Distant trees: trunk plus a loose shell of large leaf cards, a few hundred vertices each.
@@ -78,6 +79,6 @@ export function plantTrees(scene,spots,obstacles){const B=new Builder(),ez=[];
  const grate=new THREE.MeshStandardMaterial({color:'#262826',roughness:.5,metalness:.6,alphaMap:decalTexture('grate'),alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});grate.userData.castShadow=false;
  const litter=new THREE.MeshStandardMaterial({map:decalTexture('leaves'),transparent:true,depthWrite:false,roughness:.85,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});litter.userData.castShadow=false;litter.userData.ground=true;grate.userData.ground=true;
  const mats={bark,leaves};
- for(const s of spots){if(s.local)obstacles.push({x:s.x,z:s.z,w:.65,d:.65,h:s.y+5,radius:.31,label:"Platane"});if(s.lite){liteTree(B,mats,s.x,s.z,s.scale??1,s.y??0);continue;}ez.push(s);if(s.y)continue;if(s.grate)B.add(new THREE.PlaneGeometry(1.9,1.9),grate,s.x,.008,s.z,-Math.PI/2,0,0);for(let i=0;i<3;i++){const r=1+rand()*3.5,a=rand()*7;B.add(new THREE.PlaneGeometry(1,1),litter,s.x+Math.cos(a)*r,.01,s.z+Math.sin(a)*r,-Math.PI/2,0,rand()*7,2+rand()*2.5,2+rand()*2.5,1);}
+ for(const s of spots){if(s.local)obstacles.push({x:s.x,z:s.z,w:.65,d:.65,h:s.y+5,radius:.31,label:"Platane"});if(s.lite){liteTree(B,mats,s.x,s.z,s.scale??1,s.y??0);continue;}ez.push(s);if(!s.local&&s.y)continue;if(s.grate)B.add(new THREE.PlaneGeometry(1.9,1.9),grate,s.x,(s.y??0)+.008,s.z,-Math.PI/2,0,0);for(let i=0;i<3;i++){const r=1+rand()*3.5,a=rand()*7;B.add(new THREE.PlaneGeometry(1,1),litter,s.x+Math.cos(a)*r,groundHeight(s.x+Math.cos(a)*r,s.z+Math.sin(a)*r)+.01,s.z+Math.sin(a)*r,-Math.PI/2,0,rand()*7,2+rand()*2.5,2+rand()*2.5,1);}
   if(obstacles&&!s.y&&!s.local)obstacles.push({x:s.x,z:s.z,w:.7,d:.7,h:5,label:'Tree impact'});}
  ezForest(scene,ez);return B.build(scene);}

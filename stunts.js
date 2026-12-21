@@ -1,3 +1,5 @@
+import {grade} from "./terrain.js";
+const railElevation=(r,x,z)=>r.terrainOffset===undefined?r.height:r.height+grade(x,z)-r.terrainOffset;
 // Reduced rigid-body balance model: support edges, angular momentum and gravity.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const STANCE_NAMES={wheelie:'REAR WHEELIE',nose:'FRONT-WHEEL MANUAL',left:'LEFT BALANCE',right:'RIGHT BALANCE'};
@@ -48,7 +50,7 @@ export function updateStance(s,input,dt,acceleration=0){
 export function railProjection(rail,x,z){const dx=rail.bx-rail.ax,dz=rail.bz-rail.az,length=Math.hypot(dx,dz),tx=dx/length,tz=dz/length,t=((x-rail.ax)*tx+(z-rail.az)*tz)/length;return {t,length,tx,tz,x:rail.ax+clamp(t,0,1)*dx,z:rail.az+clamp(t,0,1)*dz};}
 export function tryRailCapture(s,input,rails,dt=1/120){
  if(s.rail||s.railCooldown>0||s.state!=='riding'||s.grounded||s.vy>0||Math.abs(s.tiltPitch)>.3||Math.abs(s.tiltRoll)>.25)return false;
- for(const rail of rails){const p=railProjection(rail,s.x,s.z),distance=Math.hypot(s.x-p.x,s.z-p.z),targetY=rail.height-.12,along=s.vx*p.tx+s.vz*p.tz,total=Math.hypot(s.vx,s.vz);
+ for(const rail of rails){const p=railProjection(rail,s.x,s.z),distance=Math.hypot(s.x-p.x,s.z-p.z),targetY=railElevation(rail,s.x,s.z)-.12,along=s.vx*p.tx+s.vz*p.tz,total=Math.hypot(s.vx,s.vz);
   // Catch only when the chassis actually crosses the bar's top this step.
   if(p.t<0||p.t>1||distance>.27||s.y<targetY-.015||s.y+(s.vy-9.81*dt)*dt>targetY||Math.abs(along)<1.2||Math.abs(along)/Math.max(total,.01)<.94)continue;
   finishStance(s);s.rail=rail;s.railSpeed=along;s.railTime=0;s.railDistance=0;s.railBalance=(s.x-p.x)*p.tz-(s.z-p.z)*p.tx;s.railCrossSpeed=s.vx*p.tz-s.vz*p.tx;
@@ -62,6 +64,6 @@ export function stepRail(s,input,dt){
  s.railSpeed=Math.sign(s.railSpeed)*Math.max(0,Math.abs(s.railSpeed)-1.15*dt);s.railDistance+=Math.abs(s.railSpeed)*dt;
  const lean=input.balance?(input.leanSide||0):(input.steer||0)*.5;
  s.railCrossSpeed+=(lean*1.2+s.railBalance*1.6)*dt;s.railCrossSpeed*=Math.exp(-dt*1.2);s.railBalance+=s.railCrossSpeed*dt;
- s.x+=p.tx*s.railSpeed*dt+p.tz*s.railCrossSpeed*dt;s.z+=p.tz*s.railSpeed*dt-p.tx*s.railCrossSpeed*dt;s.vx=p.tx*s.railSpeed+p.tz*s.railCrossSpeed;s.vz=p.tz*s.railSpeed-p.tx*s.railCrossSpeed;s.vy=0;s.y=rail.height-.12;s.pitch=0;s.roll=s.railBalance*.7;s.nitro=clamp(s.nitro+11*dt,0,100);s.boost=false;
+ s.x+=p.tx*s.railSpeed*dt+p.tz*s.railCrossSpeed*dt;s.z+=p.tz*s.railSpeed*dt-p.tx*s.railCrossSpeed*dt;s.vx=p.tx*s.railSpeed+p.tz*s.railCrossSpeed;s.vz=p.tz*s.railSpeed-p.tx*s.railCrossSpeed;s.vy=0;s.y=railElevation(rail,s.x,s.z)-.12;s.pitch=0;s.roll=s.railBalance*.7;s.nitro=clamp(s.nitro+11*dt,0,100);s.boost=false;
  const after=railProjection(rail,s.x,s.z);if(after.t<0||after.t>1||Math.abs(s.railSpeed)<.1||Math.abs(s.railBalance)>.34){exitRail(s,'end');return true;}return true;
 }
