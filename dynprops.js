@@ -1,215 +1,289 @@
-import {chairContact,contactAt,projectBody} from "./contacts.js";
-import * as THREE from './vendor/three.module.js';
-import {Builder} from './builder.js';
-import {groundHeight} from './terrain.js';
-// Loose street objects you can knock about: Vélib' bikes, e-scooters, café tables and chairs, green
-// wheelie bins and roadworks cones. Each has a mass; the chair shoves it with its momentum (and loses
-// a little speed), it slides with friction, spins, and tall things tip over and lie where they fall.
-// They bump into each other and into walls, kerb furniture and buildings.
-const CHAIR_MASS=150;
-function template(build){const g=new THREE.Group(),B=new Builder();build(B);B.build(g).forEach(m=>{m.castShadow=m.receiveShadow=true;});return g;}
-function makeTemplates(){
- const mat=(c,r=.5,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
- const M={velib:mat('#8d9b94',.45,.3),tyre:mat('#18191a',.85),steel:mat('#2b2f31',.45,.7),binBody:mat('#2c5a3c',.55),binLid:mat('#2c5a3c',.5),lidY:mat('#e2b51f',.5),cone:mat('#e8561c',.6),white:mat('#f2f0ea',.4),
-  rattan:mat('#8a6440',.8),weave:mat('#c9b38a',.7),top:mat('#2b2b2b',.3,.6),scootDeck:mat('#2fbf6a',.4),scoot:mat('#1d1f20',.4,.4)};
- const tube=(B,a,b,r,m)=>{const A=new THREE.Vector3(...a),E=new THREE.Vector3(...b),d=E.clone().sub(A);const e=new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d.clone().normalize()));B.add(new THREE.CylinderGeometry(r,r,d.length(),6),m,(A.x+E.x)/2,(A.y+E.y)/2,(A.z+E.z)/2,e.x,e.y,e.z);};
- const T={};
- const reflector=mat('#d73419',.26,.25),alloy=mat('#b4b1a6',.3,.8);
- const hub=new THREE.CylinderGeometry(.036,.036,.13,12).rotateZ(Math.PI/2);
- T.bike=template(B=>{const w=new THREE.TorusGeometry(.33,.03,8,24).rotateY(Math.PI/2);for(const z of [-.52,.52]){
-   B.add(w,M.tyre,0,.36,z);B.add(hub,alloy,0,.36,z);
-   B.add(new THREE.TorusGeometry(.309,.012,6,36).rotateY(Math.PI/2),alloy,0,.36,z);
-   for(let i=0;i<16;i++){
-    const a=i*Math.PI/8;
-    tube(B,[i%2?.035:-.035,.36,z],[0,.36+.31*Math.cos(a),z+.31*Math.sin(a)],.0035,alloy);
-   }
-  }
-  for(const s of [-1,1]){
-   tube(B,[s*.05,.36,.52],[s*.012,.82,.21],.014,M.velib);
-   tube(B,[s*.065,.4,.1],[s*.065,.4+.14*s,.1],.012,alloy);
-   B.box(.09,.022,.062,M.tyre,s*.105,.4+.14*s,.1);
-   B.cyl(.013,.013,.28,M.steel,s*.15,.96,-.65,8);
-  }
-  B.box(.065,.033,.02,reflector,0,.71,.55);
-  tube(B,[0,.34,-.52],[0,.95,-.42],.03,M.velib);tube(B,[0,.4,.1],[0,.92,-.42],.035,M.velib);tube(B,[0,.4,.1],[0,.34,.52],.025,M.velib);tube(B,[0,.4,.1],[0,.85,.2],.03,M.velib);
-  B.box(.08,.05,.24,M.tyre,0,.88,.2);B.box(.5,.03,.03,M.steel,0,1,-.44);B.box(.32,.02,.3,M.velib,0,.83,-.65);
-  for(const y of [.84,1.04]){
-   for(const s of [-1,1]){
-    B.box(.32,.012,.012,M.steel,0,y,-.65+s*.15);
-    B.box(.012,.012,.31,M.steel,s*.16,y,-.65);
-   }
-  }
-  for(let i=-3;i<=3;i++)for(const s of [-1,1]){
-    B.box(.006,.2,.006,M.steel,i*.05,.94,-.65+s*.15);
-    B.box(.006,.2,.006,M.steel,s*.16,.94,-.65+i*.05);
-  }});
- T.scooter=template(B=>{B.box(.16,.05,.75,M.scootDeck,0,.1,0);tube(B,[0,.12,.36],[0,1.12,.42],.02,M.scoot);B.box(.45,.025,.025,M.scoot,0,1.12,.42);
-  for(const side of [-1,1])B.cyl(.022,.022,.11,M.tyre,side*.18,1.12,.42,10,0,0,Math.PI/2);
-  B.box(.062,.04,.025,reflector,0,.18,-.43);
-  B.box(.065,.038,.045,M.white,0,1.085,.45);for(const z of [-.35,.38])B.add(new THREE.TorusGeometry(.1,.03,6,14).rotateY(Math.PI/2),M.tyre,0,.1,z);});
- T.bin=template(B=>{B.add(new THREE.CylinderGeometry(.33,.27,.92,4,1).rotateY(Math.PI/4).scale(1.05,1,1.3),M.binBody,0,.55,0);B.box(.62,.06,.8,M.lidY,0,1.03,0);B.box(.6,.05,.06,M.steel,0,.98,-.4);
-  B.box(.19,.21,.014,M.white,0,.74,.29);B.box(.145,.064,.016,M.binBody,0,.765,.298);
-  for(const side of [-1,1]){
-   B.box(.023,.66,.028,M.binBody,.176*side,.55,.278);
-   B.box(.034,.045,.165,M.steel,.21*side,.984,-.43);
-  }
-  for(const s of [-1,1])B.add(new THREE.CylinderGeometry(.09,.09,.06,14).rotateZ(Math.PI/2),M.tyre,s*.27,.09,-.33);});
- T.binG=T.bin.clone(true);T.binG.traverse(o=>{if(o.isMesh&&o.material===M.lidY)o.material=M.binLid;});
- T.cone=template(B=>{B.cyl(.026,.158,.6,M.cone,0,.35,0,24);
-  for(const y of [.28,.49])B.cyl(.16-(y-.005)*.22,.16-(y-.095)*.22,.09,M.white,0,y,0,24);
-  B.box(.38,.042,.38,M.tyre,0,.021,0);B.box(.36,.015,.36,M.cone,0,.049,0);});
- T.chair=template(B=>{B.box(.42,.04,.42,M.weave,0,.46,0);for(const [x,z] of [[-.18,-.18],[.18,-.18],[-.18,.18],[.18,.18]])B.cyl(.015,.015,.46,M.rattan,x,.23,z,6);for(let i=0;i<7;i++)B.box(.39,.038,.019,i%2?M.rattan:M.weave,0,.636+i*.043,-.208);
-  B.cyl(.021,.021,.44,M.rattan,0,.928,-.21,12,0,0,Math.PI/2);
-  for(const s of [-1,1])tube(B,[s*.18,.18,-.18],[s*.18,.18,.18],.011,M.rattan);for(const x of [-.2,.2])B.cyl(.018,.018,.48,M.rattan,x,.7,-.21,6);});
- T.table=template(B=>{B.cyl(.32,.32,.032,M.top,0,.74,0,36);
-  B.cyl(.302,.302,.008,M.white,0,.759,0,36);
-  B.add(new THREE.TorusGeometry(.313,.009,6,36).rotateX(Math.PI/2),alloy,0,.76,0);B.cyl(.03,.03,.72,M.steel,0,.37,0,8);B.cyl(.22,.22,.03,M.steel,0,.015,0,14);});
- return T;}
-const KINDS={bike:{m:22,r:.55,w:.25,tall:true,tip:1},scooter:{m:13,r:.42,w:.2,tall:true,tip:.6},bin:{m:16,r:.42,w:.4,tall:true,tip:1.4},binG:{m:16,r:.42,w:.4,tall:true,tip:1.4},
- cone:{m:3,r:.2,w:.18,tall:true,tip:.4},chair:{m:4,r:.28,w:.22,tall:true,tip:.6},table:{m:11,r:.36,w:.35,tall:true,tip:1.6}};
+import * as THREE from "./vendor/three.module.js";
+import { World, Body } from "./rigid.js";
+import { FORMS } from "./looseforms.js";
+import { groups } from "./looseplan.js";
+import { LooseBatch } from "./loosedraw.js";
+import { Papers, Balloons, spill, flat } from "./loosefx.js";
+import { carriageway, grade, groundHeight, inPool, poolGrade } from "./terrain.js";
 
-export function buildDynamicProps(scene,obstacles){const T=makeTemplates(),props=[];
- const add=(kind,x,z,yaw=0,lying=false)=>{const k=KINDS[kind],obj=T[kind].clone(true);obj.traverse(o=>{o.userData.static=true;});scene.add(obj);
-  const p={kind,obj,x,z,yaw,vx:0,vz:0,wy:0,tilt:lying?Math.PI/2:0,tv:0,nx:Math.sin(yaw+1.57),nz:Math.cos(yaw+1.57),...k};props.push(p);return p;};
- // Vélib' bikes in their docks, e-scooters, café furniture, wheelie bins, roadworks cones.
- for(let i=0;i<10;i++)if(i%4!==3)add('bike',-43+i*1.1,69,0)
- for(const [x,z,y,l] of [[-14,54,.4,false],[6,52.5,2.2,true],[22,46,-.8,false],[-11,69,1.4,true],[58,-20,.3,false],[58,69,2,true]])add('scooter',x,z,y,l)
- for(const [tx,tz] of [[-67,127],[-67,130],[-67,133],[20,38],[20,31]]){add('table',tx,tz);for(const a of [0,Math.PI])add('chair',tx+Math.sin(a)*.62,tz+Math.cos(a)*.62,a+Math.PI);}
- for(const s of [-1,1])for(const [x,z] of [[51,67],[15,66],[21,16],[22,49],[7,159],[66,154]])add("binG",s*x,z,Math.PI)
- // Keep live references to moving traffic. Sample the full length of long
- // objects and rotate their contact geometry with the visible mesh.
- const statics=obstacles.filter(o=>!o.soft && o.h>groundHeight(o.x,o.z)-1 && !(o.minY>groundHeight(o.x,o.z)+1.3));
- const axis=new THREE.Vector3(),yawQ=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),v=new THREE.Vector3();
- const shapes={
-   bike:[[0,.32,-.54,.34],[0,.35,0,.32],[0,.32,.54,.34],[0,.88,-.54,.29],[0,.84,.17,.22]],
-   scooter:[[0,.14,-.33,.18],[0,.16,.03,.19],[0,.16,.36,.19],[0,.67,.4,.14],[0,1.08,.42,.23]],
-   cone:[[0,.15,0,.23],[0,.47,0,.14]],
-   table:[[0,.2,0,.23],[0,.69,0,.34]],
-   chair:[[0,.25,0,.29],[0,.75,-.19,.25]],
-   bin:[[0,.32,0,.43],[0,.84,0,.44]]
- };
- function pose(p){
-   axis.set(p.nz,0,-p.nx).normalize();
-   p.obj.quaternion.setFromAxisAngle(axis,p.tilt).multiply(yawQ.setFromAxisAngle(up,p.yaw));
-   const base=groundHeight(p.x,p.z)+p.w*Math.sin(p.tilt);
-   for(const c of p.parts) {
-     v.copy(c.local).applyQuaternion(p.obj.quaternion);
-     c.dx=v.x;c.dz=v.z;c.h=base+v.y+c.radius;
-   }
-   sync(p);
- }
- function sync(p){
-   p.obj.position.set(p.x,groundHeight(p.x,p.z)+p.w*Math.sin(p.tilt),p.z);
-   for(const c of p.parts){c.x=p.x+c.dx;c.z=p.z+c.dz;}
- }
- for(const p of props){
-   p.parts=(shapes[p.kind]||shapes.bin).map(([x,y,z,radius])=>({
-     local:new THREE.Vector3(x,y,z),radius,w:2*radius,d:2*radius,loose:true,label:p.kind
-   }));
-   obstacles.push(...p.parts);
-   pose(p);
- }
- function react(p,nx,nz,dv){
-   p.vx+=nx*dv;p.vz+=nz*dv;
-   if(dv>p.tip && p.tilt<.2) {
-     p.nx=nx;p.nz=nz;p.tv=Math.max(p.tv,Math.min(11,dv*1.3));
-   }
- }
- function advance(p,dt){
-   p.x+=p.vx*dt;p.z+=p.vz*dt;
-   const lying=p.tilt>1.2,f=lying?5.5:2.6;
-   p.vx*=Math.exp(-dt*f);p.vz*=Math.exp(-dt*f);
-   p.yaw+=p.wy*dt;p.wy*=Math.exp(-dt*(lying?5:3));
-   if(p.tv!==0||p.tilt>0&&p.tilt<Math.PI/2){
-     p.tv+=(p.tilt>.35?9*Math.sin(p.tilt):-12*p.tilt)*dt;
-     p.tv*=Math.exp(-dt*1.2);p.tilt+=p.tv*dt;
-     if(p.tilt>=Math.PI/2){p.tilt=Math.PI/2;p.tv=-p.tv*.22;if(Math.abs(p.tv)<.3)p.tv=0;}
-     if(p.tilt<=0){p.tilt=0;p.tv=0;}
-   }
-   pose(p);
- }
- function playerHit(player,p,events,fx,fz){
-   let best;
-   for (const c of p.parts){
-     if(player.y>=c.h-.02 || player.y+1.54<c.h-2*c.radius)continue;
-     const hit=chairContact(player,c,fx,fz);
-     if(hit && (!best||hit.depth>best.depth))best=hit;
-   }
-   if(!best)return;
-   const nx=-best.nx,nz=-best.nz;
-   const vrel=(player.vx-p.vx)*nx+(player.vz-p.vz)*nz;
-   if(vrel>0){
-     const dv=vrel*1.12*CHAIR_MASS/(CHAIR_MASS+p.m);
-     p.wy+=THREE.MathUtils.clamp((player.vx*nz-player.vz*nx)*.42,-dv,dv);
-     react(p,nx,nz,dv);
-     player.vx-=nx*dv*p.m/CHAIR_MASS;player.vz-=nz*dv*p.m/CHAIR_MASS;
-     events.push({type:'shove',mass:p.m,dv,nx,nz,vrel,kind:p.kind});
-   }
-   p.x+=nx*best.depth;p.z+=nz*best.depth;
-   sync(p);
- }
- function separate(a,b){
-   let best;
-   for(const c of a.parts)for(const d of b.parts) {
-     if(c.h<d.h-d.radius*2||d.h<c.h-c.radius*2)continue;
-     const hit=contactAt(c.x,c.z,c.radius,d);
-     if(hit && (!best||hit.depth>best.depth))best=hit;
-   }
-   if(!best)return;
-   const {nx,nz,depth}=best,ka=b.m/(a.m+b.m),kb=1-ka;
-   a.x+=nx*depth*ka;a.z+=nz*depth*ka;b.x-=nx*depth*kb;b.z-=nz*depth*kb;
-   const dv=(b.vx-a.vx)*nx+(b.vz-a.vz)*nz;
-   if(dv>0){react(a,nx,nz,dv*ka);react(b,-nx,-nz,dv*kb);}
-   sync(a);sync(b);
- }
- function walls(p){
-   for(const c of p.parts){
-     // The collision point is the centre of each part, not the hinge.
-     c.floor=groundHeight(c.x,c.z);c.vx=p.vx;c.vz=p.vz;
-     if(!projectBody(c,c.radius,0,0,statics))continue;
-     p.x=c.x-c.dx;p.z=c.z-c.dz;p.vx=c.vx;p.vz=c.vz;
-     sync(p);
-   }
- }
- // Resolve resting overlaps (including against the metro railing) once.
- for(let i=0;i<5;i++)for(let j=0;j<props.length;j++){
-   const p=props[j];for(let k=j+1;k<props.length;k++) {
-     const q=props[k];if(Math.abs(p.x-q.x)<3&&Math.abs(p.z-q.z)<3)separate(p,q);
-   }
-   walls(p);
- }
- const cars=statics.filter(o=>o.label==='Car impact');
- return (dt,player)=>{
-   const events=[];
-   if(!dt)return events;
-   const fx=Math.sin(player.yaw+player.spin),fz=Math.cos(player.yaw+player.spin);
-   for(const p of props){
-     p.near=Math.abs(p.x-player.x)<2.6&&Math.abs(p.z-player.z)<2.6;
-     p.active=p.near||Math.abs(p.vx)+Math.abs(p.vz)+Math.abs(p.wy)+Math.abs(p.tv)>.012||
-       (p.tilt>.01&&p.tilt<1.565)||cars.some(o=>o.vx&&Math.abs(p.z-o.z)<2.7&&Math.abs(p.x-o.x)<4.5);
-     if(p.active)advance(p,dt);
-   }
-   for(let pass=0;pass<3;pass++)for(let j=0;j<props.length;j++){
-     const p=props[j];if(!p.active)continue;
-     if(p.near)playerHit(player,p,events,fx,fz);
-     for(let k=0;k<props.length;k++){
-       const q=props[k];
-       if(k===j||(k<j&&q.active)||Math.abs(q.x-p.x)>3||Math.abs(q.z-p.z)>3)continue;
-       separate(p,q);
-     }
-     walls(p);
-   }
-   // If a wall pinned an object, the final correction belongs to the chair.
-   // Otherwise a sustained throttle can push the rider right through it.
-   for(const p of props)if(p.near)for(const c of p.parts){
-     if(player.y>=c.h-.02 || player.y+1.54<c.h-2*c.radius)continue;
-     const hit=chairContact(player,c,fx,fz);
-     if(!hit || hit.depth<.002)continue;
-     const {nx,nz,depth}=hit;
-     player.x+=nx*depth;player.z+=nz*depth;
-     const into=(player.vx-p.vx)*nx+(player.vz-p.vz)*nz;
-     if(into<0){player.vx-=nx*into;player.vz-=nz*into;}
-   }
-   return events;
- };
+// Everything the chair can knock over: café chairs, cones, crates, bikes.
+// rigid.js moves them, loosedraw.js draws them, looseplan.js says where they
+// stand. Far behind your back, all of it is quietly put back in its place.
+const ROOM = 300;
+// How far each kind is drawn, and how near before every detail shows.
+const SIGHT = {
+  chair: [130, 13],
+  table: [130, 13],
+  cone: [140, 12],
+  crate: [120, 13],
+  barrier: [150, 13],
+  scooter: [130, 13],
+  bike: [140, 14],
+  bin: [140, 13],
+  menu: [120, 16],
+  olive: [160, 16],
+  parasol: [190, 15],
+  carton: [120, 14],
+  papers: [70, 10],
+  football: [80, 10],
+  beachball: [100, 12],
+  bottle: [45, 8],
+  can: [40, 8],
+  tower: [42, 7],
+  weight: [60, 8],
+};
+// Too small to steer a passer-by.
+const SMALL = /^(bottle|can|tower|weight|football|papers)/;
+const FAR = 70;
+const WHEELS = { bike: "bigWheel", scooter: "smallWheel" };
+const HINGE = [0, 0.905, -0.3],
+  LID = { length: 0.56, open: 4.35 };
+
+const matrix = new THREE.Matrix4(),
+  local = new THREE.Matrix4(),
+  spot = new THREE.Vector3(),
+  turn = new THREE.Quaternion(),
+  size = new THREE.Vector3(),
+  sphere = new THREE.Sphere(),
+  frustum = new THREE.Frustum();
+const modelOf = (kind) => kind.replace(/\d$/, "");
+
+export function buildDynamicProps(scene, obstacles) {
+  const world = new World(groundHeight, grade, obstacles),
+    batch = new LooseBatch(ROOM),
+    papers = new Papers(batch),
+    balloons = new Balloons(batch);
+  world.water = (x, z) => (inPool(x, z) ? -12.86 + poolGrade : -1e9);
+  scene.add(batch.mesh);
+  for (const group of groups()) stand(world, group, (item, x, z) => add(item, x, z));
+  settle(world);
+  const { bodies } = world;
+  for (const b of bodies) {
+    b.home = { ...b.origin({}), q: [b.qx, b.qy, b.qz, b.qw] };
+    before(b);
+    draw(batch, b, 1);
+    if (b.balloons) balloons.tie(b, b.balloons);
+    if (SMALL.test(b.kind)) continue;
+    b.ob = { radius: Math.min(0.5, b.reach * 0.6), loose: true, label: b.kind };
+    b.ob.w = b.ob.d = 2 * b.ob.radius;
+    mark(b);
+    obstacles.push(b.ob);
+  }
+
+  function add(item, x, z) {
+    if (item.kind === "mat") {
+      flat(matrix, x, z, item.yaw, 1);
+      const mat = batch.add("mat", { reach: 70, detail: 14, dirt: 0.3 });
+      return batch.place(mat, matrix);
+    }
+    const { kind, yaw, y, lean = 0, tint, dirt, dent = 0, scale } = item,
+      b = new Body(FORMS[kind]);
+    turn.setFromEuler(new THREE.Euler(0, yaw, -lean, "YXZ"));
+    // Something laid on its side starts just clear of the ground.
+    b.place(x, groundHeight(x, z) + y + 0.002 + (lean > 1 ? 0.28 : 0), z, turn.toArray());
+    const [reach, detail] = SIGHT[modelOf(kind)],
+      look = { tint, dirt, reach, detail, seed: 1 + world.bodies.length * 0.37 };
+    Object.assign(b, { kind, scale, dent, balloons: item.balloons, last: new Float64Array(7), parts: [batch.add(modelOf(kind), { ...look, dent })] });
+    if (WHEELS[kind]) for (const _ of [0, 1]) b.parts.push(batch.add(WHEELS[kind], look));
+    if (item.lid) {
+      b.parts.push(batch.add("lid", { ...look, tint: item.lid }));
+      b.lid = { angle: 0, was: 0, spin: 0, v: [0, 0, 0], w: 0 };
+    }
+    b.spins = b.form.rims.map(() => ({ angle: Math.random() * 6, was: 0, speed: 0 }));
+    world.add(b);
+  }
+
+  const bumps = [];
+  let clock = 0;
+  // One physics tick. Returns the shoves the chair has to answer for.
+  function step(dt, player) {
+    for (const b of world.awake) before(b);
+    const events = world.step(dt, player);
+    for (const e of events) react(e, player);
+    for (const c of world.hits) {
+      if (c.kind < 2 && c.closing < -2.2 && bumps.length < 6) bumps.push([c.a.px + c.ox, c.a.py + c.oy, c.a.pz + c.oz, -c.closing, c.a.form.mass]);
+      crumple(c.a, -c.closing);
+      if (c.b.form) crumple(c.b, -c.closing);
+      // A flying table is as bad as a chair, for whoever stands in its way.
+      if (c.other?.actor && c.a.form.mass > 6) c.other.onContact?.(-c.closing * Math.min(1, c.a.form.mass / 22), c.nx, c.nz);
+      c.closing = 0;
+    }
+    roll(world, dt);
+    for (const b of world.awake) {
+      b.stirred = true;
+      if (b.lid) swing(b, dt);
+      if (b.kind === "olive" && !b.spilt && b.m[4] < 0.45) b.spilt = spill(batch, b);
+    }
+    return events;
+  }
+  function react({ body: b, vrel }, player) {
+    b.stirred = true;
+    for (const s of b.spins) s.speed += (Math.random() - 0.5) * vrel * 5;
+    if (b.kind === "papers" && vrel > 2.4) {
+      papers.burst(b, player);
+      b.hidden = true;
+      b.asleep = true;
+      world.awake.splice(world.awake.indexOf(b), 1);
+      batch.show(b.parts[0], false);
+    }
+    if (b.balloons && vrel > 3) balloons.release(b);
+  }
+  function crumple(b, speed) {
+    if (!b.kind.startsWith("carton") || speed < 2.5) return;
+    b.dent = Math.min(1, b.dent + speed * 0.05);
+    batch.dent(b.parts[0], b.dent);
+  }
+
+  // Once a frame: put every moving copy where it is between two ticks.
+  step.draw = (dt, ahead, eye, player, particles, wind) => {
+    for (const b of bodies)
+      if (!b.asleep || b.drawn) {
+        draw(batch, b, b.asleep ? 1 : ahead);
+        b.drawn = !b.asleep;
+        if (b.ob) mark(b);
+      }
+    for (const [x, y, z, v, mass] of bumps)
+      particles.burst("dust", x, y + 0.03, z, Math.min(5, 1 + v * 0.35 + mass * 0.05) | 0, Math.min(1.5, 0.25 + v * 0.1));
+    bumps.length = 0;
+    papers.update(dt, player, wind);
+    balloons.update(dt, player, wind);
+    for (const b of bodies) if (b.spilt?.grow < 1) b.spilt.spread(dt);
+    clock += dt;
+    if (clock > 0.7) {
+      clock = 0;
+      tidy(eye, player);
+    }
+  };
+  function tidy(eye, player) {
+    const gone = bodies.filter((b) => b.stirred && b.asleep && far(b.px, b.pz, player) && far(b.home.x, b.home.z, player));
+    if (!gone.length) return;
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+    const seen = (x, y, z, r) => frustum.intersectsSphere(sphere.set(spot.set(x, y, z), r));
+    for (const b of gone) {
+      if (seen(b.px, b.py, b.pz, 1.5) || seen(b.home.x, b.home.y + 0.6, b.home.z, 1.5)) continue;
+      b.place(b.home.x, b.home.y, b.home.z, b.home.q);
+      b.hidden = b.stirred = false;
+      if (b.lid) Object.assign(b.lid, { angle: 0, was: 0, spin: 0, w: 0 });
+      if (b.balloons) balloons.tie(b, b.balloons);
+      if (b.kind === "papers") papers.clear(b);
+      b.spilt?.clear();
+      b.spilt = null;
+      batch.show(b.parts[0], true);
+      before(b);
+      b.drawn = true;
+    }
+  }
+  return step;
+}
+const far = (x, z, p) => (x - p.x) ** 2 + (z - p.z) ** 2 > FAR * FAR;
+
+// --- Placing ------------------------------------------------------------------------------------
+// The city changes under these groups. Shift each one a little until all of it
+// has room, then leave out whatever still does not.
+function stand(world, { x, z, things, mat }, add) {
+  const list = things.filter(Boolean);
+  const fits = (t, dx, dz) => {
+    const [a, b] = [x + t.x + dx, z + t.z + dz];
+    return world.free(a, b, width(FORMS[t.kind]) + 0.05) && !carriageway(a, b) && !inPool(a, b);
+  };
+  let best = { count: -1 };
+  for (const r of [0, 0.35, 0.7, 1.1])
+    for (let i = 0; i < (r ? 8 : 1); i++) {
+      const dx = Math.sin((i * Math.PI) / 4) * r,
+        dz = Math.cos((i * Math.PI) / 4) * r,
+        count = list.filter((t) => fits(t, dx, dz)).length;
+      if (count > best.count) best = { count, dx, dz };
+    }
+  const { dx, dz } = best;
+  if (mat !== undefined) add({ kind: "mat", yaw: mat }, x + dx, z + dz);
+  for (const t of list) if (fits(t, dx, dz)) add(t, x + t.x + dx, z + t.z + dz);
+}
+const width = ({ probes, count, com }) => {
+  let w = 0;
+  for (let i = 0; i < count * 4; i += 4) if (probes[i + 1] + com[1] < 1.9) w = Math.max(w, Math.hypot(probes[i] + com[0], probes[i + 2] + com[2]) + probes[i + 3]);
+  return w;
+};
+// Let everything find its feet on the real slope before anyone looks.
+function settle(world) {
+  for (const b of world.bodies) world.wake(b);
+  for (let i = 0; i < 200 && world.awake.length; i++) world.step(1 / 120, null);
+  for (const b of world.awake.splice(0)) world.rest(b);
+}
+
+// --- Moving parts -------------------------------------------------------------------------------
+// Wheels follow the ground while they touch it and spin on when they do not.
+function roll(world, dt) {
+  for (let i = 0; i < world.count; i++) {
+    const { wheel, a, b, jn, ox, oy, oz } = world.contacts[i];
+    if (!wheel || !jn || b.form) continue;
+    const s = a.spins[a.form.rims.indexOf(wheel)],
+      m = a.m,
+      v = [a.vx + a.wy * oz - a.wz * oy, a.vy + a.wz * ox - a.wx * oz, a.vz + a.wx * oy - a.wy * ox];
+    s.speed = (v[0] * m[6] + v[1] * m[7] + v[2] * m[8]) / (wheel.R + wheel.r);
+  }
+  for (const b of world.awake)
+    for (const s of b.spins) {
+      s.angle += s.speed * dt;
+      s.speed *= 1 - 0.5 * dt;
+    }
+}
+// The lid of a bin hangs on its hinge and feels every knock of the bin.
+function swing(b, dt) {
+  const { lid, m } = b,
+    [x, y, z] = HINGE.map((v, i) => v - b.form.com[i]),
+    [ox, oy, oz] = [m[0] * x + m[3] * y + m[6] * z, m[1] * x + m[4] * y + m[7] * z, m[2] * x + m[5] * y + m[8] * z];
+  const v = [b.vx + b.wy * oz - b.wz * oy, b.vy + b.wz * ox - b.wx * oz, b.vz + b.wx * oy - b.wy * ox],
+    w = -(b.wx * m[0] + b.wy * m[1] + b.wz * m[2]);
+  const pull = [lid.v[0] - v[0], lid.v[1] - v[1] - 9.81 * dt, lid.v[2] - v[2]],
+    up = pull[0] * m[3] + pull[1] * m[4] + pull[2] * m[5],
+    ahead = pull[0] * m[6] + pull[1] * m[7] + pull[2] * m[8];
+  lid.spin += (1.5 / LID.length) * (up * Math.cos(lid.angle) - ahead * Math.sin(lid.angle)) - (w - lid.w);
+  lid.spin = Math.max(-16, Math.min(16, lid.spin * (1 - 0.9 * dt)));
+  lid.angle += lid.spin * dt;
+  if (lid.angle < 0 || lid.angle > LID.open) {
+    lid.angle = Math.max(0, Math.min(LID.open, lid.angle));
+    lid.spin *= Math.abs(lid.spin) < 0.6 ? 0 : -0.32;
+  }
+  lid.v = v;
+  lid.w = w;
+  // The bin has come to rest but its lid has not.
+  if (Math.abs(lid.spin) > 0.3) b.still = 0;
+}
+
+// --- Drawing ------------------------------------------------------------------------------------
+function before(b) {
+  b.origin(b);
+  b.last.set([b.x, b.y, b.z, b.qx, b.qy, b.qz, b.qw]);
+  for (const s of b.spins) s.was = s.angle;
+  if (b.lid) b.lid.was = b.lid.angle;
+}
+const mix = (a, b, t) => a + (b - a) * t;
+function draw(batch, b, t) {
+  const o = b.last,
+    { x, y, z } = b.origin(b),
+    same = o[3] * b.qx + o[4] * b.qy + o[5] * b.qz + o[6] * b.qw < 0 ? -1 : 1;
+  turn.set(mix(o[3] * same, b.qx, t), mix(o[4] * same, b.qy, t), mix(o[5] * same, b.qz, t), mix(o[6] * same, b.qw, t)).normalize();
+  matrix.compose(spot.set(mix(o[0], x, t), mix(o[1], y, t), mix(o[2], z, t)), turn, size.fromArray(b.scale ?? [1, 1, 1]));
+  const [main, ...rest] = b.parts;
+  put(batch, main, matrix);
+  if (b.lid) {
+    local.makeRotationX(-mix(b.lid.was, b.lid.angle, t)).setPosition(...HINGE);
+    put(batch, rest[0], local.premultiply(matrix));
+  } else
+    rest.forEach((part, i) => {
+      const { c } = b.form.rims[i],
+        { com } = b.form,
+        { was, angle } = b.spins[i];
+      local.makeRotationX(mix(was, angle, t)).setPosition(c[0] + com[0], c[1] + com[1], c[2] + com[2]);
+      put(batch, part, local.premultiply(matrix));
+    });
+}
+function put(batch, part, m) {
+  batch.place(part, m);
+  batch.choose(part);
+}
+function mark(b) {
+  b.ob.x = b.px;
+  b.ob.z = b.pz;
+  b.ob.h = b.py + b.reach * 0.6;
 }

@@ -1,7 +1,6 @@
 import * as THREE from "./vendor/three.module.js";
 import { segment, projectBody } from "./contacts.js";
 import { groundHeight } from "./terrain.js";
-import { impactRig } from "./articulation.js";
 
 // One continuous collider for walking, falling, sliding, standing up. The
 // solver supplies the actual normal and closing speed at the contact patch.
@@ -10,7 +9,7 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
     small = kind === "child";
   const r = (dog ? 0.205 : small ? 0.225 : 0.29) * size,
     height = (dog ? 0.88 : small ? 1.31 : 1.76) * size;
-  const flex = dog ? null : impactRig(p.body);
+  const flex = p.flex;
   const axis = new THREE.Vector3(),
     turn = new THREE.Quaternion(),
     up = new THREE.Vector3(0, 1, 0);
@@ -24,7 +23,7 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
     cooldown = 0;
   const o = (p.ob = {
     actor: true,
-    feet: [],
+    feet: p.feet ?? [],
     label: dog ? "Chien" : "Piéton",
     onContact(speed, nx, nz) {
       if (phase !== "up" || cooldown > 0 || speed < 1.38) return;
@@ -39,9 +38,6 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
       flex?.kick(speed);
     },
   });
-  p.body.traverse((node) => {
-    if (node.isBone && / Foot$/.test(node.name) && o.feet.length < 2) o.feet.push(node);
-  });
   function sync(resolve = true) {
     o.heading = p.yaw;
     const reach = (height - r) * Math.sin(tilt);
@@ -53,7 +49,7 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
       // Sample the whole projected body including the trailing half of quadrupeds.
       p.x -= u;
       p.z -= v;
-      if (projectBody(p, r, fx * reach + 2 * u, fz * reach + 2 * v, obstacles)) slide *= 0.24;
+      if (projectBody(p, r, fx * reach + 2 * u, fz * reach + 2 * v, p.near ?? obstacles)) slide *= 0.24;
       p.x += u;
       p.z += v;
     }
@@ -103,7 +99,6 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
           if (t === 1) {
             phase = "up";
             cooldown = 0.48;
-            if (p.r) p.u = p.r.axis === "x" ? p.x : p.z;
             break;
           }
         }
@@ -118,35 +113,5 @@ export function actor(p, obstacles, kind = "adult", size = 1) {
       flex?.step(dt, axis, tilt, age);
       return phase !== "up";
     },
-  };
-}
-
-// Child rigs have a separate Bip02 bind pose. Aim in parent space *after*
-// animation sampling, with elbow flexion and opposing arm swing at a run.
-export function armSwing(root) {
-  const arms = [];
-  root.traverse((b) => {
-    if (!b.isBone || !/UpperArm$/.test(b.name)) return;
-    const elbow = b.children.find((c) => /Forearm$/.test(c.name)),
-      hand = elbow?.children.find((c) => /Hand$/.test(c.name));
-    if (hand) arms.push({ b, elbow, hand, side: /[ _]L[ _]/.test(b.name) ? -1 : 1 });
-  });
-  const q = new THREE.Quaternion(),
-    dir = new THREE.Vector3(),
-    target = new THREE.Vector3();
-  function aim(b, child, x, z) {
-    b.parent.getWorldQuaternion(q);
-    target.set(x, -1, z).normalize().applyQuaternion(q.invert());
-    dir.copy(child.position).normalize().applyQuaternion(b.quaternion);
-    b.quaternion.premultiply(q.setFromUnitVectors(dir, target));
-  }
-  return (phase, speed) => {
-    for (const { b, elbow, hand, side } of arms) {
-      const k = Math.min(1, speed / 3),
-        a = side * Math.sin(phase) * (0.08 + 0.45 * k);
-      aim(b, elbow, 0.19 * side, -0.13 + a);
-      aim(elbow, hand, -0.12 * side, 0.36 + 0.58 * k + a);
-    }
-    return arms.length;
   };
 }

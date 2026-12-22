@@ -1,7 +1,10 @@
+import { cleared } from "./park-plan.js";
 import * as THREE from "./vendor/three.module.js";
 import { map } from "./geodata.js";
 import { groundHeight } from "./terrain.js";
 import { farFacadeTexture } from "./materials.js";
+import { FIELD } from "./pavement.js";
+import { footfall } from "./grime.js";
 
 // A lightweight capture scene, independent of the PBR materials which read
 // the capture. Use the actual outlines so the reflections open up at the
@@ -62,7 +65,7 @@ export function cityProbe(scene) {
   const leaf = new THREE.MeshBasicMaterial();
   const trees = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(3.8, 0), leaf, map.trees.length);
   const m = new THREE.Matrix4();
-  map.trees.forEach(([x, z], i) => trees.setMatrixAt(i, m.makeTranslation(x, groundHeight(x, z) + 8, z)));
+  map.trees.filter(([x, z]) => !cleared(x, z)).forEach(([x, z], i) => trees.setMatrixAt(i, m.makeTranslation(x, groundHeight(x, z) + 8, z)));
   root.add(trees);
   const anchor = new THREE.Vector3(0, 1.9, 26);
   return {
@@ -79,65 +82,101 @@ export function cityProbe(scene) {
   };
 }
 
-// Precompute broad sky occlusion from building footprints and tree crowns.
-// Fine creases at feet and wheels are resolved separately in screen space.
+// Sky occlusion on the ground: wide and soft under buildings and crowns, tight
+// and dark where walls, plinths, trunks and posts meet the paving. Creases finer
+// than a hand are resolved in screen space.
 export function bakeOcclusion(uniform, obstacles) {
-  const n = 1536,
-    k = n / 672;
+  const k = 4,
+    w = FIELD.w * FIELD.cell * k,
+    h = FIELD.h * FIELD.cell * k;
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = n;
-  const ctx = canvas.getContext("2d");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, n, n);
-  ctx.translate(n / 2, n / 2);
+  ctx.fillRect(0, 0, w, h);
   ctx.scale(k, k);
-  ctx.lineJoin = "round";
+  ctx.translate(-FIELD.x, -FIELD.z);
+  ctx.lineJoin = ctx.lineCap = "round";
   const walls = new Path2D();
   for (const [, ring] of map.buildings) {
     walls.moveTo(...ring[0]);
     for (const pt of ring) walls.lineTo(...pt);
     walls.closePath();
   }
-  for (const [width, alpha] of [
+  const line = (path, widths) => {
+    for (const [width, alpha] of widths) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = "rgba(0,0,0," + alpha + ")";
+      ctx.stroke(path);
+    }
+  };
+  line(walls, [
     [20, 0.045],
     [13, 0.05],
     [8, 0.075],
     [5, 0.09],
     [3, 0.12],
-    [1.5, 0.23],
-  ]) {
-    ctx.lineWidth = width;
-    ctx.strokeStyle = "rgba(0,0,0," + alpha + ")";
-    ctx.stroke(walls);
-  }
-  function shade(x, z, r, a) {
+    [1.5, 0.17],
+    [0.8, 0.2],
+    [0.4, 0.2],
+  ]);
+  const spot = (x, z, r, a) => {
     const grad = ctx.createRadialGradient(x, z, 0, x, z, r);
     grad.addColorStop(0, "rgba(0,0,0," + a + ")");
     grad.addColorStop(0.5, "rgba(0,0,0," + a * 0.36 + ")");
     grad.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = grad;
     ctx.fillRect(x - r, z - r, 2 * r, 2 * r);
-  }
+  };
   for (const [x, z] of map.trees) {
-    shade(x, z, 6, 0.29);
-    shade(x, z, 1.2, 0.53);
+    if (cleared(x, z)) continue;
+    spot(x, z, 6, 0.29);
+    spot(x, z, 1.3, 0.45);
+    spot(x, z, 0.62, 0.6);
   }
   for (const o of obstacles) {
-    if (o.actor || o.loose || o.label === "Platane" || o.label === "Car impact") continue;
-    if (o.ax !== undefined) {
-      if (o.label === "Façade" || o.label === "Palais de Chaillot") continue;
-      for (const w of [2.4, 1.4, 0.75]) {
-        ctx.lineWidth = w;
-        ctx.lineCap = "round";
-        ctx.strokeStyle = "rgba(0,0,0,.135)";
-        ctx.beginPath();
-        ctx.moveTo(o.ax, o.az);
-        ctx.lineTo(o.bx, o.bz);
-        ctx.stroke();
-      }
-    } else if (o.w < 8 && o.d < 8) shade(o.x, o.z, Math.max(o.w, o.d) * 0.87 + 1, 0.53);
+    if (o.actor || o.loose || o.inner || /^(Platane|Car impact|Façade|Palais de Chaillot|Limite du quartier)$/.test(o.label)) continue;
+    // Anything carried well above the ground casts no foot shadow.
+    if (o.minY > groundHeight(o.x, o.z) + 0.6) continue;
+    const foot = new Path2D();
+    if (o.ax !== undefined || o.line) {
+      const [ax, az, bx, bz] = o.line ?? [o.ax, o.az, o.bx, o.bz];
+      foot.moveTo(ax, az);
+      foot.lineTo(bx, bz);
+      const r = 2 * (o.radius ?? 0.2);
+      line(foot, [
+        [r + 1.8, 0.1],
+        [r + 0.9, 0.14],
+        [r + 0.35, 0.22],
+      ]);
+    } else if (o.radius && o.w < 8) {
+      spot(o.x, o.z, o.radius + 1.1, 0.4);
+      spot(o.x, o.z, o.radius + 0.4, 0.66);
+    } else if (o.w < 8 && o.d < 8) {
+      foot.rect(o.x - o.w / 2, o.z - o.d / 2, o.w, o.d);
+      ctx.fillStyle = "rgba(0,0,0,.45)";
+      ctx.fill(foot);
+      line(foot, [
+        [2, 0.08],
+        [1.1, 0.12],
+        [0.5, 0.22],
+      ]);
+    }
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = false;
+  const rgba = ctx.getImageData(0, 0, w, h).data,
+    // Second channel: how much people stand about, for the gum and the stains.
+    stood = footfall(w, h, k, obstacles),
+    open = new Uint8Array(w * h * 2);
+  for (let i = 0; i < stood.length; i++) {
+    open[2 * i] = rgba[4 * i];
+    open[2 * i + 1] = stood[i];
+  }
+  const tex = new THREE.DataTexture(open, w, h, THREE.RGFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
   uniform.value = tex;
 }

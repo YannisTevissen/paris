@@ -4,206 +4,256 @@
     <meta charset="utf-8" />
     <meta name="robots" content="noindex,nofollow" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="description" content="Power-wheelchair freestyle in a Paris-inspired 3D playground." />
+    <meta name="theme-color" content="#14181d" />
+    <meta name="description" content="A free ride through Paris at golden hour, in a power wheelchair." />
     <title>Paris / Roue Libre</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23101718'/%3E%3Cpath d='M9 49 23 15h9L18 49zm15 0 14-34h9L33 49zm15 0 14-34h8L47 49z' fill='%23dcff4b'/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314181d'/%3E%3Ccircle cx='32' cy='32' r='17' fill='none' stroke='%23f6e7cd' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23f6e7cd'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="style.css?v=20.2" />
+    <link rel="stylesheet" href="style.css?v=21" />
   </head>
   <body>
-    <div id="loading" role="status">
-      <strong>Paris <em>Roue Libre</em></strong>
-      <div class="loader"></div>
-      <span id="load-status">Loading the square…</span>
-    </div>
     <div id="world"></div>
-    <div id="damage-flash"></div>
-    <div class="vignette"></div>
-    <header>
-      <div class="location">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
-          <circle cx="12" cy="10" r="2.8" />
-        </svg>
-        Trocadéro <span>Paris, FR</span>
-      </div>
-      <nav aria-label="Game options">
-        <label class="weather">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11A4.5 4.5 0 0 0 18 9 6.5 6.5 0 0 0 5.4 10 4 4 0 0 0 7 18Z"/></svg>
-          <span>Paris · …</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
-          <select aria-label="Météo"></select>
-        </label>
-        <button id="time" title="Cycle time of day" aria-label="Change time of day">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 6v6l4 2" />
-          </svg>
-          <span id="clock"></span><span id="period">Live</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-        </button>
-        <button id="photo-button" aria-label="Ray-traced photo mode" title="Photo mode (P)">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 7h4l2-3h6l2 3h4v13H3Z" />
-            <circle cx="12" cy="13" r="4" />
-          </svg>
-          <span>Photo</span>
-        </button>
-        <button id="help" aria-label="Open controls">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M2 5h20v14H2ZM6 10h.2m3.7 0h.2m3.7 0h.2m3.7 0h.2M8 14h8" />
-          </svg>
-          <span>Controls</span>
-        </button>
-      </nav>
-    </header>
+    <div id="veil"></div>
     <main>
       <div class="session">
-        <div class="eyebrow"><i></i>Power chair freestyle</div>
-        <h1>Paris <em>Roue Libre</em></h1>
-        <button id="start">
-          Let’s ride <svg viewBox="0 0 32 20" aria-hidden="true"><path d="M1 10h28m-9-9 9 9-9 9" /></svg>
-        </button>
+        <h1>Roue Libre</h1>
+        <p>Paris, in a power chair. Nowhere to be.</p>
+        <button id="start">Ride</button>
       </div>
-      <div class="bottom">
-        <div><kbd>WASD</kbd> Drive <kbd>Space</kbd> Jump <kbd>Shift</kbd> Nitro <kbd>E</kbd> Lean</div>
-        <div class="gesture">Drag to steer</div>
-        <span class="best">Personal best <b id="best">0</b></span>
-      </div>
-      <button id="pause" aria-label="Pause and open controls">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" /></svg>
+      <p class="hint" aria-hidden="true">
+        <span class="desk"><kbd>W A S D</kbd> ride <kbd>Space</kbd> hop, twice to flip <kbd>Shift</kbd> faster</span>
+        <span class="thumb">Drag anywhere to ride. Tap to hop, twice to flip.</span>
+      </p>
+      <button id="pause" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12m6-12v12" /></svg>
       </button>
-      <div class="health">
-        Rider health <b id="health-value">100</b>
-        <div><i id="health-fill"></i></div>
+      <div class="offers">
+        <a id="site" href="https://yannistevissen.fr/" target="_blank" rel="noopener"><kbd>X</kbd>Visit yannistevissen.fr</a>
+        <button id="context"></button>
       </div>
-      <div class="scorepanel">Score <span id="score">000000</span></div>
-      <div id="stunt-live" hidden><b id="stunt-name"></b><span id="stunt-readout"></span></div>
-      <button id="context" hidden></button>
-      <div id="trial" hidden></div>
-      <div id="trick" aria-live="polite"></div>
-      <div class="telemetry">
-        <div class="speed"><span id="speed">0</span> km/h</div>
-        <div class="nitro">
-          Nitro
-          <div class="meter"><i id="nitro"></i></div>
-        </div>
-      </div>
-      <div class="map"><canvas id="map" width="160" height="160"></canvas><span>↑ Tour Eiffel · Trocadéro</span></div>
       <div id="touch">
-        <button data-key="Space">Jump</button><button data-key="ShiftLeft">Nitro</button>
-        <button data-key="KeyE">Lean</button><button data-key="KeyF">Flip</button>
+        <button data-key="ShiftLeft" aria-label="Go faster"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 6 6-6 6m7-12 6 6-6 6" /></svg></button>
+        <button data-key="Space" aria-label="Hop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 7-7 7 7m-7-7v13" /></svg></button>
       </div>
     </main>
-    <div id="crash" hidden>
-      <span>Session interrupted</span>
-      <h2 id="crash-title">Wiped out</h2>
-      <p id="crash-detail"></p>
-      <button id="respawn">Respawn ↗</button><small>R to reset · Session score is kept</small>
-    </div>
+    <div id="stick" aria-hidden="true"><i id="stick-knob"></i></div>
     <div id="photo-panel" hidden>
-      <span id="photo-status">Preparing ray-traced scene…</span><button id="save-photo">Save PNG</button
-      ><button id="exit-photo">Return / P</button>
+      <span id="photo-status">Opening the lens…</span>
+      <button id="save-photo">Save image</button>
+      <button id="exit-photo">Back</button>
     </div>
     <dialog id="posters" aria-labelledby="poster-title">
-      <form method="dialog"><h2 id="poster-title">Accor Arena · Paris</h2><button aria-label="Close posters" autofocus>×</button></form>
-      <div class="triptych" role="img" aria-label="Angèle, 8–13 mars 2027. Magic System, 21 mars 2027. Simple Minds, 10 avril 2027.">
-        <span></span><span></span><span></span>
-      </div>
-      <p>Affiches originales de Roue Libre · Visuels non officiels</p>
+      <form method="dialog"><h2 id="poster-title">À l’affiche</h2><button aria-label="Close posters" autofocus>×</button></form>
+      <div class="wall" tabindex="0" role="group" aria-label="Posters"></div>
+      <p>The work is real. The jokes have not been peer reviewed. All of it is at <a href="https://yannistevissen.fr/" target="_blank" rel="noopener">yannistevissen.fr</a></p>
     </dialog>
-    <dialog id="dialog" aria-labelledby="dialog-title">
-      <button id="close" aria-label="Close controls">×</button>
-      <h2 id="dialog-title">Controls</h2>
-      <dl>
-        <dt>WASD / Arrows</dt>
-        <dd>Drive and turn. Pull back to brake, then reverse.</dd>
-        <dt>Drag</dt>
-        <dd>Push further for speed. Drag sideways to pivot. Right-drag to lean.</dd>
-        <dt>Space / Right click</dt>
-        <dd>Jump or hop off a rail.</dd>
-        <dt>Shift / Scroll up</dt>
-        <dd>Boost. Turn sharply at speed to drift.</dd>
-        <dt>E + direction</dt>
-        <dd>Lift the wheels. Release early to recover.</dd>
-        <dt>F / G in the air</dt>
-        <dd>Front flip or backflip. Land level.</dd>
-        <dt>Gamepad</dt>
-        <dd>Left stick to drive, A to jump, RT for nitro, LB to lean.</dd>
-        <dt>C / M / P</dt>
-        <dd>Switch camera, toggle map, take a ray-traced photo.</dd>
-        <dt>X / D-pad ↑</dt>
-        <dd>Use the metro (M), refuel at the café (C) or start the time trial at the gallery (G). Use X near a Morris column to read the posters.</dd>
-        <dt>R / T</dt>
-        <dd>Reset the chair or advance one hour.</dd>
-      </dl>
-      <p>Line up with a stone ledge, a bench back or the fountain rim. Jump onto it and hold your balance to grind.</p>
-      <div class="forecast"><label class="weather">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h11A4.5 4.5 0 0 0 18 9 6.5 6.5 0 0 0 5.4 10 4 4 0 0 0 7 18Z"/></svg>
-          <span>Paris · …</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>
-          <select aria-label="Météo"></select>
-        </label><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo</a></div>
-      <div class="options">
-        <button id="change-time">Time of day</button><button id="view">Camera</button
-        ><button id="toggle-map">Map</button>
-      </div>
-      <nav class="places" aria-label="Start location">
-        <button data-spot="parvis">Parvis</button><button data-spot="place">Place</button><button data-spot="jardins">Jardins</button>
-        <button data-spot="marches">Escaliers</button><button data-spot="kleber">Kléber</button><button data-spot="metro">Métro</button><button data-spot="concerts">Concerts</button>
+    <dialog id="dialog" aria-label="Paused">
+      <button id="resume" autofocus>Keep riding</button>
+      <nav class="places" aria-label="Go to">
+        <button data-spot="chaillot">Palais de Chaillot</button><button data-spot="parvis">Esplanade</button>
+        <button data-spot="jardins">Gardens</button><button data-spot="marches">Stairs</button>
+        <button data-spot="place">Place du Trocadéro</button><button data-spot="kleber">Avenue Kléber</button>
       </nav>
-      <button id="challenge">Tour du Trocadéro · Time trial ↗</button>
-      <button id="resume">Back to game ↗</button>
-      <footer><a href="credits.html" target="_blank" rel="noopener">© OpenStreetMap · Paris Data · IGN · Credits</a> · Build 020</footer>
+      <div class="options">
+        <button id="change-time"><span>Light</span><b></b></button>
+        <label class="weather"><span>Weather</span><b></b><select aria-label="Weather"></select></label>
+        <button id="view"><span>Camera</span><b></b></button>
+        <button id="sound"><span>Sound</span><b></b></button>
+        <button id="photo-button"><span>Photo</span><b>Long exposure</b></button>
+      </div>
+      <dl>
+        <div><dt>W A S D</dt><dd>Ride. Pull back to brake, then reverse. Dragging with the mouse or a gamepad stick works too.</dd></div>
+        <div><dt>Space</dt><dd>Hop. Press again in the air to flip: hold forward, back or a side to choose.</dd></div>
+        <div><dt>Shift</dt><dd>Go faster. Turn hard at speed to slide.</dd></div>
+        <div><dt>R</dt><dd>Back on your wheels. <b>C</b> changes camera, <b>M</b> turns the sound off, <b>P</b> takes a photo.</dd></div>
+      </dl>
+      <footer>
+        <a href="credits.html" target="_blank" rel="noopener">Credits</a>
+        <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather by Open-Meteo</a>
+      </footer>
     </dialog>
-    <div id="stick" aria-hidden="true"><i id="stick-knob"></i></div>
+    <div id="loading" role="status">
+      <strong>Roue Libre</strong>
+      <span id="load-status">Opening the square…</span>
+    </div>
     <script type="importmap">
       {
         "imports": {
           "three": "./vendor/three.module.js",
-          "./atmosphere.js": "./atmosphere.js?v=20.2",
-          "./camera.js": "./camera.js?v=20.2",
-          "./lens.js": "./lens.js?v=20.2",
-          "./cars.js": "./cars.js?v=20.2",
-          "./city.js": "./city.js?v=20.2",
-          "./daylight-city.js": "./daylight-city.js?v=20.2",
-          "./daylight.js": "./daylight.js?v=20.2",
-          "./dynprops.js": "./dynprops.js?v=20.2",
-          "./glass.js": "./glass.js?v=20.2",
-          "./life.js": "./life.js?v=20.2",
-          "./materials.js": "./materials.js?v=20.2",
-          "./physics.js": "./physics.js?v=20.2",
-          "./props.js": "./props.js?v=20.2",
-          "./reflections.js": "./reflections.js?v=20.2",
-          "./rendering.js": "./rendering.js?v=20.2",
-
-          "./effects.js": "./effects.js?v=20.2",
-          "./lighting.js": "./lighting.js?v=20.2",
-          "./pavement.js": "./pavement.js?v=20.2",
-          "./articulation.js": "./articulation.js?v=20.2",
-          "./avatar.js": "./avatar.js?v=20.2",
-          "./builder.js": "./builder.js?v=20.2",
-          "./contacts.js": "./contacts.js?v=20.2",
-          "./matte.js": "./matte.js?v=20.2",
-          "./models.js": "./models.js?v=20.2",
-          "./play.js": "./play.js?v=20.2",
-
-          "./ragdoll.js": "./ragdoll.js?v=20.2",
-
-
-          "./stunts.js": "./stunts.js?v=20.2",
-          "./trees.js": "./trees.js?v=20.2",
-          "./weather.js": "./weather.js?v=20.2",
-          "./district.js": "./district.js?v=20.2",
-          "./actors.js": "./actors.js?v=20.2",
-          "./geodata.js": "./geodata.js?v=20.2",
-          "./levels.js": "./levels.js?v=20.2",
-          "./contours.js": "./contours.js?v=20.2",
-          "./terrain.js": "./terrain.js?v=20.2",
-          "./trocadero.js": "./trocadero.js?v=20.2"
+          "./actors.js": "./actors.js?v=21",
+          "./ads.js": "./ads.js?v=21",
+          "./articulation.js": "./articulation.js?v=21",
+          "./atmosphere.js": "./atmosphere.js?v=21",
+          "./avatar.js": "./avatar.js?v=21",
+          "./avenues.js": "./avenues.js?v=21",
+          "./balloon.js": "./balloon.js?v=21",
+          "./beasts.js": "./beasts.js?v=21",
+          "./bills-site.js": "./bills-site.js?v=21",
+          "./bills-voices.js": "./bills-voices.js?v=21",
+          "./bird.js": "./bird.js?v=21",
+          "./birds.js": "./birds.js?v=21",
+          "./blocks.js": "./blocks.js?v=21",
+          "./breeds.js": "./breeds.js?v=21",
+          "./builder.js": "./builder.js?v=21",
+          "./camera.js": "./camera.js?v=21",
+          "./carbody.js": "./carbody.js?v=21",
+          "./carbus.js": "./carbus.js?v=21",
+          "./carkit.js": "./carkit.js?v=21",
+          "./carlanes.js": "./carlanes.js?v=21",
+          "./carlights.js": "./carlights.js?v=21",
+          "./carousel.js": "./carousel.js?v=21",
+          "./carpaint.js": "./carpaint.js?v=21",
+          "./cars.js": "./cars.js?v=21",
+          "./carsurf.js": "./carsurf.js?v=21",
+          "./carwheel.js": "./carwheel.js?v=21",
+          "./cast.js": "./cast.js?v=21",
+          "./castings.js": "./castings.js?v=21",
+          "./cells.js": "./cells.js?v=21",
+          "./chaillot.js": "./chaillot.js?v=21",
+          "./chair.js": "./chair.js?v=21",
+          "./city.js": "./city.js?v=21",
+          "./cloth.js": "./cloth.js?v=21",
+          "./cockpit.js": "./cockpit.js?v=21",
+          "./constellation.js": "./constellation.js?v=21",
+          "./contacts.js": "./contacts.js?v=21",
+          "./contours.js": "./contours.js?v=21",
+          "./court-plan.js": "./court-plan.js?v=21",
+          "./court.js": "./court.js?v=21",
+          "./cousin.js": "./cousin.js?v=21",
+          "./crew.js": "./crew.js?v=21",
+          "./crowd.js": "./crowd.js?v=21",
+          "./cycles.js": "./cycles.js?v=21",
+          "./daylight-city.js": "./daylight-city.js?v=21",
+          "./daylight.js": "./daylight.js?v=21",
+          "./district.js": "./district.js?v=21",
+          "./dogcoat.js": "./dogcoat.js?v=21",
+          "./dogform.js": "./dogform.js?v=21",
+          "./dogs.js": "./dogs.js?v=21",
+          "./dynprops.js": "./dynprops.js?v=21",
+          "./effects.js": "./effects.js?v=21",
+          "./eggs.js": "./eggs.js?v=21",
+          "./fabric.js": "./fabric.js?v=21",
+          "./faces.js": "./faces.js?v=21",
+          "./fallview.js": "./fallview.js?v=21",
+          "./fittings.js": "./fittings.js?v=21",
+          "./fleet.js": "./fleet.js?v=21",
+          "./fogbank.js": "./fogbank.js?v=21",
+          "./foliage.js": "./foliage.js?v=21",
+          "./foundry.js": "./foundry.js?v=21",
+          "./foyer-room.js": "./foyer-room.js?v=21",
+          "./foyer.js": "./foyer.js?v=21",
+          "./framing.js": "./framing.js?v=21",
+          "./fronts.js": "./fronts.js?v=21",
+          "./fuse.js": "./fuse.js?v=21",
+          "./geodata.js": "./geodata.js?v=21",
+          "./glass.js": "./glass.js?v=21",
+          "./grains.js": "./grains.js?v=21",
+          "./grass.js": "./grass.js?v=21",
+          "./gravel.js": "./gravel.js?v=21",
+          "./grime.js": "./grime.js?v=21",
+          "./grit.js": "./grit.js?v=21",
+          "./haussmann.js": "./haussmann.js?v=21",
+          "./haze.js": "./haze.js?v=21",
+          "./hoardings.js": "./hoardings.js?v=21",
+          "./impostors.js": "./impostors.js?v=21",
+          "./input.js": "./input.js?v=21",
+          "./ironwork.js": "./ironwork.js?v=21",
+          "./kit-sheets.js": "./kit-sheets.js?v=21",
+          "./kit.js": "./kit.js?v=21",
+          "./lamps.js": "./lamps.js?v=21",
+          "./land.js": "./land.js?v=21",
+          "./lanes.js": "./lanes.js?v=21",
+          "./leaf.js": "./leaf.js?v=21",
+          "./lens.js": "./lens.js?v=21",
+          "./levels.js": "./levels.js?v=21",
+          "./life.js": "./life.js?v=21",
+          "./lighting.js": "./lighting.js?v=21",
+          "./limbs.js": "./limbs.js?v=21",
+          "./limits.js": "./limits.js?v=21",
+          "./litter.js": "./litter.js?v=21",
+          "./loosedraw.js": "./loosedraw.js?v=21",
+          "./looseforms.js": "./looseforms.js?v=21",
+          "./loosefx.js": "./loosefx.js?v=21",
+          "./loosekit.js": "./loosekit.js?v=21",
+          "./loosemodels.js": "./loosemodels.js?v=21",
+          "./looseplan.js": "./looseplan.js?v=21",
+          "./looseprint.js": "./looseprint.js?v=21",
+          "./masonry.js": "./masonry.js?v=21",
+          "./materials.js": "./materials.js?v=21",
+          "./metro.js": "./metro.js?v=21",
+          "./models.js": "./models.js?v=21",
+          "./motes.js": "./motes.js?v=21",
+          "./nav.js": "./nav.js?v=21",
+          "./nearfade.js": "./nearfade.js?v=21",
+          "./park-kit.js": "./park-kit.js?v=21",
+          "./park-plan.js": "./park-plan.js?v=21",
+          "./park-plants.js": "./park-plants.js?v=21",
+          "./park-prints.js": "./park-prints.js?v=21",
+          "./park-things.js": "./park-things.js?v=21",
+          "./park.js": "./park.js?v=21",
+          "./particles.js": "./particles.js?v=21",
+          "./passenger.js": "./passenger.js?v=21",
+          "./pavement.js": "./pavement.js?v=21",
+          "./paving.js": "./paving.js?v=21",
+          "./photo.js": "./photo.js?v=21",
+          "./physics.js": "./physics.js?v=21",
+          "./play.js": "./play.js?v=21",
+          "./portrait.js": "./portrait.js?v=21",
+          "./post.js": "./post.js?v=21",
+          "./posters.js": "./posters.js?v=21",
+          "./press.js": "./press.js?v=21",
+          "./prints.js": "./prints.js?v=21",
+          "./props.js": "./props.js?v=21",
+          "./puffs.js": "./puffs.js?v=21",
+          "./puppet.js": "./puppet.js?v=21",
+          "./quality.js": "./quality.js?v=21",
+          "./ragdoll.js": "./ragdoll.js?v=21",
+          "./reflections.js": "./reflections.js?v=21",
+          "./rendering.js": "./rendering.js?v=21",
+          "./ride.js": "./ride.js?v=21",
+          "./rider.js": "./rider.js?v=21",
+          "./rigid.js": "./rigid.js?v=21",
+          "./roadway.js": "./roadway.js?v=21",
+          "./scan.js": "./scan.js?v=21",
+          "./sculpt.js": "./sculpt.js?v=21",
+          "./seethrough.js": "./seethrough.js?v=21",
+          "./shadows.js": "./shadows.js?v=21",
+          "./sheets.js": "./sheets.js?v=21",
+          "./shops.js": "./shops.js?v=21",
+          "./sightlines.js": "./sightlines.js?v=21",
+          "./simplify.js": "./simplify.js?v=21",
+          "./skin.js": "./skin.js?v=21",
+          "./sky.js": "./sky.js?v=21",
+          "./skyline.js": "./skyline.js?v=21",
+          "./snowcaps.js": "./snowcaps.js?v=21",
+          "./snowcover.js": "./snowcover.js?v=21",
+          "./sound.js": "./sound.js?v=21",
+          "./splash.js": "./splash.js?v=21",
+          "./stage.js": "./stage.js?v=21",
+          "./stairs.js": "./stairs.js?v=21",
+          "./stalls.js": "./stalls.js?v=21",
+          "./statues.js": "./statues.js?v=21",
+          "./still.js": "./still.js?v=21",
+          "./streets.js": "./streets.js?v=21",
+          "./stroll.js": "./stroll.js?v=21",
+          "./terrain.js": "./terrain.js?v=21",
+          "./tower.js": "./tower.js?v=21",
+          "./trades.js": "./trades.js?v=21",
+          "./traffic.js": "./traffic.js?v=21",
+          "./trees.js": "./trees.js?v=21",
+          "./trocadero.js": "./trocadero.js?v=21",
+          "./tyre.js": "./tyre.js?v=21",
+          "./underfoot.js": "./underfoot.js?v=21",
+          "./valley.js": "./valley.js?v=21",
+          "./veil.js": "./veil.js?v=21",
+          "./vista.js": "./vista.js?v=21",
+          "./wallace.js": "./wallace.js?v=21",
+          "./wardrobe.js": "./wardrobe.js?v=21",
+          "./water.js": "./water.js?v=21",
+          "./weather.js": "./weather.js?v=21"
         }
       }
     </script>
-    <script type="module" src="game.js?v=20.2"></script>
+    <script type="module" src="game.js?v=21"></script>
   </body>
 </html>

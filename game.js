@@ -1,47 +1,56 @@
+import "./haze.js";
 import { bakeOcclusion } from "./daylight-city.js";
 import * as THREE from "./vendor/three.module.js";
 import { cloudUniform, applyClouds } from "./atmosphere.js";
+import { settling } from "./snowcover.js";
+import { sortIntoCells } from "./cells.js";
 import { shadeMap, surface, preparePBR, worldUV, batchStatic, sunUniform } from "./materials.js";
-import { shelter, stations, activity, timeTrial } from "./district.js";
+import { shelter, activity } from "./district.js";
 import { buildCity } from "./city.js";
 import { groundHeight as terrain, inPool } from "./terrain.js";
-import { map as cartography } from "./geodata.js";
-import { gildedFigures } from "./trocadero.js";
-import { segmentClearance, nearbyObstacles } from "./contacts.js";
-import { plantTrees, updateTrees } from "./trees.js";
-import { furnish } from "./props.js";
-import { buildAvatar, CHAIR } from "./avatar.js";
+import { gildedFigures } from "./statues.js";
+import { waterLight } from "./water.js";
+import { lampField, updateLamps } from "./lamps.js";
+import { nearbyObstacles, contactAt } from "./contacts.js";
+import { plantTrees, updateTrees, crowns } from "./trees.js";
+import { furnish, LAMP_SPOTS } from "./props.js";
+import { updateAds, hangPosters } from "./ads.js";
+import { buildAvatar } from "./avatar.js";
 import { parkCars, createTraffic } from "./cars.js";
 import { createLife } from "./life.js";
 import { loadModels, loadGLB } from "./models.js";
 
-import { createVehicle, jumpVehicle, stepVehicle, hurtVehicle, flipVehicle } from "./physics.js";
-
+import { createVehicle, footing, placeVehicle, jumpVehicle, flipVehicle, stepVehicle } from "./physics.js";
+import { RidePose } from "./ride.js";
+import { Controls } from "./input.js";
+import { Particles, fallenLeaves } from "./particles.js";
+import { phone } from "./quality.js";
+import { FallView } from "./fallview.js";
 import { RideCamera } from "./camera.js";
+import { Sightlines } from "./sightlines.js";
+import { Framing } from "./framing.js";
+import { seeThrough } from "./seethrough.js";
 import { Visuals } from "./rendering.js";
-import { buildMatte } from "./matte.js";
 import { Weather } from "./weather.js";
 import { Daylight } from "./daylight.js";
 import { buildDynamicProps } from "./dynprops.js";
 import { buildPlay } from "./play.js";
-import { STANCE_NAMES } from "./stunts.js";
 import { CrashRider } from "./ragdoll.js";
+import { updateGardens } from "./park.js";
 const $ = (id) => document.getElementById(id);
-import { surfaceAt } from "./pavement.js";
-import { crowdShadows, contactShadow, rotateWheels, tyreMarks } from "./effects.js";
+import { surfaceAt, pavement } from "./pavement.js";
+import { crowdShadows, contactShadow, tyreMarks } from "./effects.js";
 import { ridingLights } from "./lighting.js";
+import { Sound } from "./sound.js";
+import { Eggs } from "./eggs.js";
 
 // Fetch independent asset groups together. Keep the rider assets ahead of
 // the optional pedestrian clips so they never wait behind the entire city.
 const loading = $("load-status");
-const playerModels = Promise.all(
-  ["power_chair/power_chair", "people/rider"].map((name) =>
-    loadGLB("./assets/models/" + name + ".glb").catch((e) => {
-      console.warn("Avatar fallback", name, e);
-      return null;
-    })
-  )
-);
+const riderModel = loadGLB("./assets/models/people/rider.glb").catch((e) => {
+  console.warn("Using the simple rider", e);
+  return null;
+});
 const furniture = loadModels(["street_lamp_01"]);
 
 const surfaces = preparePBR();
@@ -91,7 +100,7 @@ scene.background = new THREE.Color("#d0cfbf"); // Aerial perspective: Paris haze
 scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.5, 0.46, 0.47), 0.00095);
 const renderer = new THREE.WebGLRenderer({
   antialias: false,
-  preserveDrawingBuffer: true,
+  depth: false,
   powerPreference: "high-performance",
 });
 renderer.setSize(Math.max(1, innerWidth), Math.max(1, innerHeight));
@@ -106,37 +115,23 @@ const hemi = new THREE.HemisphereLight("#dfe9ff", "#6b5f4a", 0.18);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(1, 0.74, 0.5), 5.6);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 1, far: 520 });
-sun.shadow.radius = 1.72;
-sun.shadow.bias = -0.000038;
-sun.shadow.normalBias = 0.019;
 scene.add(sun);
 scene.add(sun.target);
-const visuals = new Visuals(renderer, scene, camera);
+const visuals = new Visuals(renderer, scene, camera, sun);
 const sunDir = visuals.sunDirection.clone();
-const lightRight = new THREE.Vector3(),
-  lightUp = new THREE.Vector3(),
-  sunTexel = 124 / 4096;
 function placeSun(p) {
-  lightRight.set(0, 1, 0).cross(sunDir).normalize();
-  lightUp.copy(sunDir).cross(lightRight).normalize();
-  const a = Math.round(p.dot(lightRight) / sunTexel) * sunTexel,
-    b = Math.round(p.dot(lightUp) / sunTexel) * sunTexel,
-    c = p.dot(sunDir);
-  sun.target.position.copy(lightRight).multiplyScalar(a).addScaledVector(lightUp, b).addScaledVector(sunDir, c);
-  sun.position.copy(sun.target.position).addScaledVector(sunDir, 260);
-  sun.target.updateMatrixWorld();
+  sun.target.position.copy(p);
+  sun.position.copy(p).addScaledVector(visuals.lightDirection.copy(sunDir), 260);
 }
 // Paris square, street walls, valley view, plane trees and street furniture.
 const weather = new Weather(scene);
 const city = buildCity(scene);
 const obstacles = city.obstacles;
 const treeSpots = city.trees;
-const rails = city.rails;
-const trial = timeTrial(scene);
-plantTrees(scene, [...treeSpots, ...city.valleyTrees], obstacles);
-furnish(scene, obstacles, await furniture, rails);
+plantTrees(scene, [...treeSpots, ...city.valleyTrees], obstacles, renderer);
+const fittings = await furniture;
+furnish(scene, obstacles, fittings);
+lampField(scene, fittings.street_lamp_01, LAMP_SPOTS);
 
 bakeOcclusion(shadeMap, obstacles);
 parkCars(scene, obstacles);
@@ -145,779 +140,343 @@ loading.textContent = "Bringing the square to life…";
 const walkers = (await people).filter(Boolean);
 await clipsReady;
 gildedFigures(scene, walkers, clips);
-const life = createLife(scene, obstacles, treeSpots, city.water, walkers, clips);
-const matte = buildMatte(scene, scene.fog.color);
 const kidModels = (await children).filter(Boolean);
-const playUpdate = buildPlay(scene, kidModels, obstacles);
+const life = createLife(scene, obstacles, treeSpots, walkers, clips, kidModels);
+const playUpdate = buildPlay(scene, life.crew, obstacles);
+const eggs = new Eggs(scene, obstacles, life.birds);
 const footShadows = crowdShadows(scene, obstacles);
-const daylight = new Daylight({ scene, renderer, sun, hemi, visuals, matte, fog: scene.fog });
+const daylight = new Daylight({ scene, renderer, sun, hemi, visuals, fog: scene.fog });
 loading.textContent = "Lighting the streets…";
 const dynProps = buildDynamicProps(scene, obstacles);
 const nearby = nearbyObstacles(obstacles);
 batchStatic(scene, new Set());
+sortIntoCells(scene);
 // Six-wheel mid-drive power chair and seated rider (see avatar.js).
-const avatar = buildAvatar(scene, ...(await playerModels));
-const { player, rig, wheels, jets, rider, casters, joints } = avatar;
+const avatar = buildAvatar(scene, await riderModel);
+const { rig, rider } = avatar;
+const fallView = new FallView(nearby);
 const crashRider = new CrashRider(scene, avatar.riderMaterials, avatar.skinModel);
 const shadow = contactShadow(scene),
   marks = tyreMarks(scene),
   beam = ridingLights(rig);
+const pose = new RidePose(avatar);
+const particles = new Particles(scene, sunDir, { sun, hemi, shade: visuals.shade, coarse: phone ? 3 : 2 });
+visuals.air = (target, depth) => particles.draw(renderer, camera, target, depth);
+const leaves = fallenLeaves(scene, treeSpots, obstacles);
+const settle = settling(renderer, scene, [...treeSpots, ...city.valleyTrees], [avatar.player, crashRider.group, eggs.cousin.model.root, eggs.balloon.body, eggs.balloon.string]);
+applyClouds(scene);
+const sound = new Sound({
+  cars: traffic.cars,
+  people: life.crew?.people,
+  trees: treeSpots,
+  // The two rows of water cannons.
+  fountain: { ax: -8, az: -128, bx: 8, bz: -128, y: terrain(0, -112) },
+  shelter,
+  get flocks() {
+    return life.birds.flocks;
+  },
+});
+// What the chair has just run into, for the noise it makes.
+function struck() {
+  let label, best = 1;
+  for (const o of nearby(vehicle.x, vehicle.z)) {
+    if (o.soft || o.h < vehicle.y + 0.1) continue;
+    const c = contactAt(vehicle.x, vehicle.z, best, o);
+    if (!c) continue;
+    label = o.label;
+    best = Math.max(0.05, best - (c.depth ?? 0));
+  }
+  return label;
+}
+
+let vehicle = createVehicle();
+const pos = new THREE.Vector3(),
+  prior = Object.assign(new THREE.Vector3(), { q: vehicle.q }),
+  spawn = { x: 0, z: 26, yaw: Math.PI };
 let started = false,
   paused = false,
-  speed = 0,
-  heading = Math.PI,
-  pos = new THREE.Vector3(0, 0, 26),
-  vy = 0,
-  grounded = true,
-  nitro = 100,
-  score = 0,
-  best = 0,
-  airTime = 0,
-  spin = 0,
-  flip = 0,
-  trickTimeout = 0,
-  cameraMode = 0,
-  jumps = 0,
-  spins = 0,
-  collected = 0;
-try {
-  best = Number(localStorage.getItem("paris-overdrive-best")) || 0;
-} catch {}
-$("best").textContent = best;
-const keys = new Set();
-let vehicle = createVehicle(),
-  accumulator = 0,
-  landingShake = 0;
-let seenHit = 0,
-  seenCrash = 0,
-  deathCount = 0,
   photoMode = false,
   photoBusy = false,
-  damageFlash = 0;
+  speed = 0,
+  accumulator = 0,
+  heading = Math.PI,
+  shake = 0,
+  rush = 0,
+  cameraMode = 0,
+  seenBump = 0,
+  seenStrike = 0,
+  seenCrash = 0;
+let ground = { grip: 1, rolling: 0, wet: 0, rough: 0, loose: 0 };
+// The camera learns the city by heart, and whatever is slender or alive makes
+// way when it comes between the lens and the rider.
+const sightlines = new Sightlines();
+for (const material of sightlines.survey(scene, obstacles, crowns, avatar.player)) seeThrough(material);
+const follow = new RideCamera(camera, new Framing(sightlines));
+
+const blocked = () => paused || photoMode || photoBusy;
+const controls = new Controls(renderer.domElement, {
+  blocked,
+  start,
+  jump,
+  reset: () => started && recover(),
+  camera: cycleCamera,
+  interact,
+  pause: () => (paused ? closeMenu() : openMenu()),
+});
+
 function start() {
-  if (started) return;
+  sound.wake();
+  if (started) return false;
   started = true;
-  document.body.classList.add("riding");
+  document.body.classList.add("riding", "hinting");
+  setTimeout(() => document.body.classList.remove("hinting"), 9000);
   $("start").blur();
   document.querySelector(".session").inert = true;
+  return true;
 }
-function cycleTime() {
-  visuals.resetHistory();
-  const modes = ["Live", "Sunset", "Night", "Day"];
-  daylight.setMode(modes[(modes.indexOf(daylight.mode) + 1) % modes.length]);
-  daylight.update(performance.now() * 0.001);
+// One key: hop from the ground, press again in the air for a flip or a spin.
+// After a fall the same key gets the rider going again.
+function jump() {
+  if (!started || blocked()) return;
+  if (vehicle.state !== "riding") return void (vehicle.crashTimer > 0.6 && recover());
+  if (jumpVehicle(vehicle)) controls.rumble(0.3, 70);
+  else flipVehicle(vehicle, terrain, controls.throttle, controls.steer);
 }
-$("time").onclick = cycleTime;
-$("pause").onclick = openHelp;
-function cycleCamera() {
-  cameraMode = (cameraMode + 1) % 3;
-  $("view").textContent = ["Chase", "Wide", "Close"][cameraMode];
-}
-$("view").onclick = cycleCamera;
-$("toggle-map").onclick = () =>
-  ($("toggle-map").textContent = document.body.classList.toggle("show-map") ? "Hide map" : "Show map");
-$("change-time").onclick = () => {
-  cycleTime();
-  $("change-time").textContent = "Time · " + daylight.mode;
-};
-function popup(s) {
-  $("trick").textContent = s;
-  trickTimeout = 2.5;
-}
-function reset() {
-  trial.cancel();
-  $("trial").hidden = true;
-  $("context").hidden = true;
+function put(x, z, yaw) {
+  const y = footing(terrain, obstacles, x, z);
+  placeVehicle(vehicle, x, y, z, yaw);
+  vehicle.state = "riding";
+  vehicle.grounded = true;
+  vehicle.crashTimer = vehicle.down = vehicle.airTime = 0;
+  vehicle.crashId = seenCrash;
   crashRider.stop();
   rider.visible = true;
-  $("crash").hidden = true;
-  keys.clear();
-  seenHit = seenCrash = 0;
-  vehicle = createVehicle();
-  accumulator = 0;
-  pos.set(0, terrain(0, 26), 26);
-  vehicle.y = pos.y;
-  prior.set(vehicle.x, vehicle.y, vehicle.z);
-  priorYaw = vehicle.yaw;
-  follow.reset();
+  accumulator = shake = rush = 0;
+  prior.set(x, y, z);
+  prior.q = vehicle.q;
+  pos.copy(prior);
+  heading = follow.yaw = yaw;
+  follow.elevation = y;
+  trail.length = 0;
+  pose.reset();
   visuals.resetHistory();
-  landingShake = boostGlow = 0;
-  stick.id = null;
-  stick.x = stick.y = stick.boost = 0;
-  showStick(false);
-  for (const a of [chassis.lean, chassis.side, chassis.pitch, chassis.roll]) a.v = a.x = 0;
-  chassis.accel = chassis.lat = chassis.air = 0;
-  speed = 0;
-  vy = 0;
-  heading = Math.PI;
-  grounded = true;
-  airTime = 0;
-  spin = 0;
-  flip = 0;
-  rig.rotation.set(0, 0, 0);
 }
-function openHelp() {
-  if (photoMode || photoBusy || paused) return;
-  $("change-time").textContent = "Time · " + daylight.mode;
-  $("challenge").disabled = vehicle.state !== "riding";
-  for (const button of document.querySelectorAll("[data-spot]")) button.disabled = $("challenge").disabled;
+// Tumbles end where they should: back on the wheels a moment before the
+// mistake, behind a short dip to black.
+const trail = [];
+let trailTimer = 0,
+  dip = 0;
+function remember(dt) {
+  trailTimer += dt;
+  if (trailTimer < 0.4) return;
+  trailTimer = 0;
+  if (vehicle.contacts < 4 || vehicle.ax[4] < 0.94 || nearby(vehicle.x, vehicle.z).some(tooClose)) return;
+  trail.push([vehicle.x, vehicle.z, vehicle.yaw]);
+  if (trail.length > 6) trail.shift();
+}
+const tooClose = (o) =>
+  !o.soft &&
+  o.h > vehicle.y + 0.2 &&
+  Math.abs(o.x - vehicle.x) < o.w / 2 + 1.6 &&
+  Math.abs(o.z - vehicle.z) < o.d / 2 + 1.6;
+function recover() {
+  if (dip) return;
+  const spot = trail[Math.max(0, trail.length - 3)] ?? [spawn.x, spawn.z, spawn.yaw];
+  dip = 1;
+  document.body.classList.add("dip");
+  setTimeout(() => {
+    put(...spot);
+    document.body.classList.remove("dip");
+    dip = 0;
+  }, 330);
+}
+function visit([x, z, yaw]) {
+  Object.assign(spawn, { x, z, yaw });
+  put(x, z, yaw);
+  start();
+}
+
+function cycleTime() {
+  visuals.resetHistory();
+  const modes = ["Golden hour", "Day", "Night", "Live"];
+  daylight.setMode(modes[(modes.indexOf(daylight.mode) + 1) % modes.length]);
+  daylight.update(performance.now() * 0.001);
+  labels();
+}
+function cycleCamera() {
+  cameraMode = (cameraMode + 1) % 3;
+  labels();
+}
+function toggleSound() {
+  sound.toggle();
+  labels();
+}
+function labels() {
+  const set = (id, text) => ($(id).querySelector("b").textContent = text);
+  set("change-time", daylight.mode + ", " + daylight.time());
+  set("sound", sound.on ? "On" : "Off");
+  set("view", ["Chase", "Wide", "Close"][cameraMode]);
+}
+function openMenu() {
+  if (blocked()) return;
+  labels();
   paused = true;
-  keys.clear();
-  if (typeof stick !== "undefined") {
-    stick.id = null;
-    stick.x = stick.y = 0;
-    stick.lean = false;
-    stickEl.classList.remove("on");
-  }
+  controls.clear();
   $("dialog").showModal();
 }
-function closeHelp() {
+function closeMenu() {
   paused = false;
   $("dialog").close();
   $("pause").blur();
-  clock.getDelta();
 }
 $("start").onclick = start;
-$("help").onclick = openHelp;
-$("close").onclick = closeHelp;
-$("resume").onclick = closeHelp;
+$("pause").onclick = openMenu;
+$("resume").onclick = closeMenu;
+$("view").onclick = cycleCamera;
+$("sound").onclick = toggleSound;
+$("change-time").onclick = cycleTime;
+$("photo-button").onclick = () => togglePhoto();
 $("dialog").addEventListener("cancel", (e) => {
   e.preventDefault();
-  closeHelp();
+  closeMenu();
 });
-const hud = { speed: 0, score: 0, health: 0, lastScore: 0, lastHealth: 100 };
-const gameKeys = [
-  "KeyX",
-  "KeyT",
-  "KeyF",
-  "KeyG",
-  "KeyM",
-  "Space",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "KeyW",
-  "KeyA",
-  "KeyS",
-  "KeyD",
-  "KeyE",
-  "ShiftLeft",
-  "ShiftRight",
-  "KeyC",
-  "KeyR",
-  "KeyP",
-  "Escape",
-];
+$("dialog").addEventListener("click", (e) => e.target === $("dialog") && closeMenu());
+
+const actions = {
+  Space: jump,
+  KeyR: () => started && recover(),
+  KeyC: cycleCamera,
+  KeyM: toggleSound,
+  KeyX: () => use("X"),
+  KeyV: () => use("V"),
+  KeyT() {
+    daylight.step(1);
+    visuals.resetHistory();
+  },
+};
+const driving = /^(Key[WASDZQ]|Arrow(Up|Down|Left|Right)|Shift(Left|Right))$/;
 addEventListener("keydown", (e) => {
   if ($("posters").open) {
-    if (e.code === "KeyX" && !e.repeat) $("posters").close();
+    if (e.code === "KeyV" && !e.repeat) $("posters").close();
     return;
   }
-  if (
-    !gameKeys.includes(e.code) ||
-    e.target.closest?.("input,textarea,select") ||
-    (e.code === "Space" && e.target.closest?.("button"))
-  )
+  const typing = e.target.closest?.("input,textarea,select") || (e.code === "Space" && e.target.closest?.("button"));
+  if (typing || e.metaKey || e.ctrlKey) return;
+  if (e.code === "Escape") {
+    e.preventDefault();
+    if (photoMode) togglePhoto();
+    else paused ? closeMenu() : openMenu();
     return;
+  }
+  if (e.code === "KeyP" && !e.repeat) return togglePhoto();
+  if (blocked()) return;
+  const action = actions[e.code];
+  if (!action && !driving.test(e.code)) return;
   e.preventDefault();
   if (e.repeat) return;
-  if (e.code === "KeyP") {
-    togglePhoto();
-    return;
-  }
-  if (photoMode || photoBusy) {
-    if (e.code === "Escape") togglePhoto();
-    return;
-  }
-  if (e.code === "Escape") {
-    paused ? closeHelp() : openHelp();
-    return;
-  }
-  if (paused) return;
-  if (e.code === "KeyX") {
-    interact();
-    return;
-  }
-  if (e.code === "KeyR") reset();
-  if (e.code === "KeyC") cycleCamera();
-  if (e.code === "KeyM") document.body.classList.toggle("show-map");
-  if (e.code === "KeyT") {
-    const stamp = daylight.step(1);
-    visuals.resetHistory();
-    if (started) popup(stamp);
-    return;
-  }
-  if ((e.code === "KeyF" || e.code === "KeyG") && started && !paused)
-    flipVehicle(vehicle, e.code === "KeyF" ? 1 : -1);
-  keys.add(e.code);
   if (!started) start();
-  if (e.code === "Space") jump();
+  if (action) action();
+  else controls.keys.add(e.code);
 });
-addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => {
-  keys.clear();
-  if (started && !paused && !photoMode && !photoBusy) openHelp();
+  controls.clear();
+  if (started && !blocked()) openMenu();
 });
-for (let b of document.querySelectorAll("[data-key]")) {
-  b.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    b.setPointerCapture(e.pointerId);
-    if (paused) return;
-    start();
-    keys.add(b.dataset.key);
-    if (b.dataset.key === "Space") jump();
-    if (b.dataset.key === "KeyF") flipVehicle(vehicle, 1);
-  });
-  for (let ev of ["pointerup", "pointercancel", "lostpointercapture"])
-    b.addEventListener(ev, () => keys.delete(b.dataset.key));
+
+// Beside a column X opens the website and V the posters; at a métro X takes the train.
+function use(key) {
+  if ($("context").dataset.key === key) interact();
+  else if (key === "X" && $("site").classList.contains("on")) $("site").click();
 }
-function jump() {
-  if (started && !paused && !photoMode && !photoBusy && jumpVehicle(vehicle)) {
-    jumps++;
-  }
+function interact() {
+  if (!started || blocked() || vehicle.state !== "riding" || !vehicle.grounded) return;
+  const a = activity(pos.x, pos.z);
+  if (a?.posters) {
+    paused = true;
+    controls.clear();
+    hangPosters(document.querySelector("#posters .wall"), pos.x, pos.z);
+    $("posters").showModal();
+  } else if (a?.to) visit(a.to.exit);
 }
-// Power-chair joystick: press anywhere on the view (mouse or finger) and drag. Forward drives, back
-// reverses, sideways turns (on the spot when the stick is only sideways); letting go centres it and the
-// chair stops. Dragging with the right mouse button leans instead; a right click or wheel click jumps;
-// scrolling up fires nitro. A gamepad's left stick drives too (A jump, RT nitro, LB lean, Y camera).
-const STICK_R = 70,
-  stick = { id: null, lean: false, ox: 0, oy: 0, x: 0, y: 0, boost: 0, downAt: 0, moved: 0 };
-const view = renderer.domElement,
-  stickEl = $("stick");
-const showStick = (on, x = 0, y = 0) => {
-  stickEl.classList.toggle("on", on);
-  if (on) {
-    stickEl.style.left = x + "px";
-    stickEl.style.top = y + "px";
-  }
-};
-view.addEventListener("contextmenu", (e) => e.preventDefault());
-view.addEventListener("pointerdown", (e) => {
-  if (paused || photoMode || photoBusy) return;
-  e.preventDefault();
-  if (e.button === 1) {
-    jump();
-    return;
-  }
-  if (stick.id !== null) return;
-  if (!started) start();
-  stick.id = e.pointerId;
-  stick.lean = e.button === 2;
-  stick.ox = e.clientX;
-  stick.oy = e.clientY;
-  stick.x = stick.y = 0;
-  stick.downAt = performance.now();
-  stick.moved = 0;
-  try {
-    view.setPointerCapture(e.pointerId);
-  } catch {}
-  showStick(true, e.clientX, e.clientY);
-  stickEl.classList.toggle("lean", stick.lean);
+$("posters").addEventListener("close", () => {
+  paused = false;
+  $("context").blur();
 });
-view.addEventListener("pointermove", (e) => {
-  if (e.pointerId !== stick.id) return;
-  if (e.pointerType === "mouse" && !e.buttons) return releaseStick(e);
-  let dx = (e.clientX - stick.ox) / STICK_R,
-    dy = (e.clientY - stick.oy) / STICK_R;
-  stick.moved = Math.max(stick.moved, Math.hypot(e.clientX - stick.ox, e.clientY - stick.oy));
-  const l = Math.hypot(dx, dy);
-  if (l > 1) {
-    dx /= l;
-    dy /= l;
+$("context").onclick = interact;
+function offer() {
+  const a = vehicle.state === "riding" && vehicle.grounded && speed < 6 && activity(pos.x, pos.z);
+  $("context").classList.toggle("on", !!a);
+  $("site").classList.toggle("on", !!a?.posters);
+  if (a && $("context").dataset.label !== a.text) {
+    $("site").hidden = !a.posters;
+    $("context").dataset.label = a.text;
+    $("context").innerHTML = `<kbd>${a.key}</kbd>` + a.text;
   }
-  stick.x = dx;
-  stick.y = dy;
-});
-const releaseStick = (e) => {
-  if (e.pointerId !== stick.id) return;
-  if (e.type === "pointerup" && stick.lean && stick.moved < 6 && performance.now() - stick.downAt < 300) jump();
-  stick.id = null;
-  stick.x = stick.y = 0;
-  stick.lean = false;
-  showStick(false);
-};
-for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) view.addEventListener(ev, releaseStick);
-view.addEventListener(
-  "wheel",
-  (e) => {
-    e.preventDefault();
-    if (started && !paused && e.deltaY < 0) stick.boost = Math.min(2.5, stick.boost + 0.5);
-  },
-  { passive: false }
-);
-// Gamepad: polled every frame; buttons act on press.
-const padPrev = [];
-function readPad() {
-  const list = navigator.getGamepads ? navigator.getGamepads() : [];
-  let gp = null;
-  for (const p of list)
-    if (p && p.connected) {
-      gp = p;
-      break;
-    }
-  if (!gp || photoMode || photoBusy) return null;
-  const b = (i) => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.3)),
-    edge = (i) => {
-      const now = b(i),
-        was = padPrev[i];
-      padPrev[i] = now;
-      return now && !was;
-    };
-  if (edge(9)) {
-    paused ? closeHelp() : openHelp();
-  }
-  if (paused) return null;
-  if (!started && (Math.hypot(gp.axes[0] || 0, gp.axes[1] || 0) > 0.3 || b(0))) start();
-  if (edge(0)) jump();
-  if (edge(2)) flipVehicle(vehicle, 1);
-  if (edge(3)) cycleCamera();
-  if (edge(1)) reset();
-  if (edge(12)) interact();
-  return { x: gp.axes[0] || 0, y: gp.axes[1] || 0, boost: b(7) || b(5), lean: b(4) || b(6) };
+  $("context").dataset.key = a ? a.key : "";
 }
+
 function surfaceUnder(v) {
-  if (shelter(v.x, v.z)) return { grip: 1, rolling: 0, wet: 0, rough: 0.05 };
-  const ground = terrain(v.x, v.z);
-  return surfaceAt(v.x, v.z, inPool(v.x, v.z), ground, ground);
+  if (shelter(v.x, v.z)) return { kind: "stone", grip: 1, rolling: 0, wet: 0, rough: 0.05, loose: 0 };
+  const y = terrain(v.x, v.z);
+  return surfaceAt(v.x, v.z, inPool(v.x, v.z), y, Math.max(y, v.y > y + 0.2 ? v.y : y));
 }
-pos.y = vehicle.y = terrain(pos.x, pos.z);
-function awardStunt(result) {
-  score += result.points;
-  $("score").textContent = String(score).padStart(6, "0");
-  popup(result.name + " +" + result.points);
-  if (score > best) {
-    best = score;
-    $("best").textContent = best;
-    try {
-      localStorage.setItem("paris-overdrive-best", best);
-    } catch {}
-  }
-}
-function bank() {
-  const rotations = Math.floor((Math.abs(spin) + 0.1) / (Math.PI * 2));
-  const flips = Math.floor((Math.abs(flip) + 0.1) / (Math.PI * 2));
-  let badFlip = Math.abs(Math.atan2(Math.sin(flip), Math.cos(flip))) > 0.65;
-  if (badFlip) {
-    popup("BAIL · TRY AGAIN");
-    vehicle.vx *= 0.25;
-    vehicle.vz *= 0.25;
-    return;
-  }
-  const points = Math.round(airTime * 120 + rotations * 600 + flips * 1000);
-  score += points;
-  if (rotations) spins++;
-  if (points > 50)
-    popup((flips ? "FRONT FLIP" : rotations ? rotations * 360 + "° SPIN" : "CLEAN AIR") + " +" + points);
-  $("score").textContent = String(score).padStart(6, "0");
-  if (score > best) {
-    best = score;
-    $("best").textContent = best;
-    try {
-      localStorage.setItem("paris-overdrive-best", best);
-    } catch {}
-  }
-}
-applyClouds(scene);
-// The daylight system already supplies a filtered environment map. Keep
-// polished surfaces tied to that live sky when the clock changes.
-const clock = new THREE.Clock();
-const follow = new RideCamera(camera, cameraClearance);
-const prior = pos.clone();
-let priorYaw = heading,
-  boostGlow = 0;
-const chassis = {
-  accel: 0,
-  lat: 0,
-  air: 0,
-  pitch: { x: 0, v: 0 },
-  roll: { x: 0, v: 0 },
-  lean: { x: 0, v: 0 },
-  side: { x: 0, v: 0 },
-};
-// Wind streaks ride with the camera and rush past at speed or under nitro.
-scene.add(camera);
-const STREAKS = 110,
-  streakPos = new Float32Array(STREAKS * 6),
-  streakSeed = Array.from({ length: STREAKS }, () => ({ x: 0, y: 0, z: -200 }));
-const streakGeo = new THREE.BufferGeometry();
-streakGeo.setAttribute("position", new THREE.BufferAttribute(streakPos, 3));
-const streakMat = new THREE.LineBasicMaterial({
-  color: "#e8f4ff",
-  transparent: true,
-  opacity: 0,
-  blending: THREE.AdditiveBlending,
-  depthWrite: false,
-});
-streakMat.userData.ground = true;
-const streaks = new THREE.LineSegments(streakGeo, streakMat);
-streaks.frustumCulled = false;
-camera.add(streaks);
-function updateStreaks(dt) {
-  const amount = Math.min(1, Math.max(0, (speed - 15) / 11)) * 0.045 + boostGlow * 0.11;
-  streakMat.opacity = amount;
-  streaks.visible = amount > 0.01 && started;
-  if (!streaks.visible) return;
-  const len = 0.4 + speed * 0.07 + boostGlow * 1.6;
-  for (let i = 0; i < STREAKS; i++) {
-    const p = streakSeed[i];
-    p.z += speed * (1.4 + boostGlow) * dt;
-    if (p.z > -1.5) {
-      const a = Math.random() * Math.PI * 2,
-        r = 1.6 + Math.random() * 7;
-      p.x = Math.cos(a) * r;
-      p.y = Math.sin(a) * r * 0.6;
-      p.z = -25 - Math.random() * 35;
-    }
-    streakPos.set([p.x, p.y, p.z, p.x, p.y, p.z - len], i * 6);
-  }
-  streakGeo.attributes.position.needsUpdate = true;
-}
-// Tyre smoke while the chair slides.
-const smokeTex = (() => {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d");
-  const r = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-  r.addColorStop(0, "rgba(235,232,225,.55)");
-  r.addColorStop(1, "rgba(235,232,225,0)");
-  g.fillStyle = r;
-  g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-})();
-const smoke = Array.from({ length: 48 }, () => {
-  const m = new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0 });
-  m.userData.ground = true;
-  const sp = new THREE.Sprite(m);
-  sp.visible = false;
-  sp.userData.life = 0;
-  scene.add(sp);
-  return sp;
-});
-let smokeIndex = 0,
-  smokeTimer = 0;
-function emitSmoke(dt) {
-  smokeTimer += dt;
-  if (smokeTimer < 0.035) return;
-  smokeTimer = 0;
-  for (const side of [-1, 1]) {
-    const sp = smoke[smokeIndex++ % smoke.length];
-    sp.position.set(
-      pos.x + Math.cos(heading) * side * CHAIR.driveX,
-      pos.y + 0.14,
-      pos.z - Math.sin(heading) * side * CHAIR.driveX
-    );
-    sp.scale.setScalar(0.6);
-    sp.userData.life = 1;
-    sp.userData.vy = 0.4 + Math.random() * 0.4;
-    sp.visible = true;
-  }
-}
-// Road spray: the wet paving throws a fine mist back from the drive wheels at speed.
-const sprayTex = (() => {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d");
-  const r = g.createRadialGradient(32, 32, 1, 32, 32, 32);
-  r.addColorStop(0, "rgba(225,235,240,.7)");
-  r.addColorStop(0.5, "rgba(215,228,235,.25)");
-  r.addColorStop(1, "rgba(215,228,235,0)");
-  g.fillStyle = r;
-  g.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 40; i++) {
-    g.fillStyle = "rgba(255,255,255,.55)";
-    g.fillRect(16 + Math.random() * 32, 16 + Math.random() * 32, 1.5, 1.5);
-  }
-  return new THREE.CanvasTexture(c);
-})();
-const spray = Array.from({ length: 64 }, () => {
-  const m = new THREE.SpriteMaterial({ map: sprayTex, transparent: true, depthWrite: false, opacity: 0 });
-  m.userData.ground = true;
-  const sp = new THREE.Sprite(m);
-  sp.visible = false;
-  sp.userData = { life: 0, v: new THREE.Vector3() };
-  scene.add(sp);
-  return sp;
-});
-let sprayIndex = 0,
-  sprayTimer = 0;
-function emitSpray(dt) {
-  sprayTimer += dt;
-  const every = 0.06 - Math.min(0.04, speed * 0.0015);
-  if (sprayTimer < every) return;
-  sprayTimer = 0;
-  const fx = Math.sin(heading),
-    fz = Math.cos(heading),
-    rx = Math.cos(heading),
-    rz = -Math.sin(heading);
-  for (const side of [-1, 1]) {
-    const sp = spray[sprayIndex++ % spray.length];
-    sp.position.set(
-      pos.x + rx * side * CHAIR.driveX + fx * 0.1,
-      pos.y + 0.12,
-      pos.z + rz * side * CHAIR.driveX + fz * 0.1
-    );
-    sp.userData.v.set(
-      -fx * speed * 0.35 + rx * side * 0.8,
-      0.9 + Math.random() * 0.6,
-      -fz * speed * 0.35 + rz * side * 0.8
-    );
-    sp.userData.life = 1;
-    sp.userData.max = 0.35 + speed * 0.012;
-    sp.scale.setScalar(0.25);
-    sp.visible = true;
-  }
-}
-function updateSpray(dt) {
-  for (const sp of spray) {
-    if (!sp.visible) continue;
-    const u = sp.userData;
-    u.life -= dt * 2.2;
-    if (u.life <= 0) {
-      sp.visible = false;
-      continue;
-    }
-    u.v.y -= 4 * dt;
-    u.v.multiplyScalar(Math.exp(-dt * 2));
-    sp.position.addScaledVector(u.v, dt);
-    sp.scale.setScalar(0.25 + (1 - u.life) * u.max * 3);
-    sp.material.opacity = u.life * 0.5;
-  }
-}
-function updateSmoke(dt) {
-  for (const sp of smoke) {
-    if (!sp.visible) continue;
-    sp.userData.life -= dt * 0.9;
-    if (sp.userData.life <= 0) {
-      sp.visible = false;
-      continue;
-    }
-    sp.position.y += sp.userData.vy * dt;
-    sp.scale.setScalar(0.6 + (1 - sp.userData.life) * 2.6);
-    sp.material.opacity = sp.userData.life * 0.24;
-  }
-}
-const mc = $("map").getContext("2d");
-function update(dt) {
-  if (photoMode || photoBusy) return;
-  const pad = readPad();
+
+const underTyre = (x, y, z) => surfaceUnder({ x, y, z });
+
+function ride(dt) {
+  const input = controls.read(dt);
+  input.under = underTyre;
   if (!started || paused) {
     if (!paused) traffic(dt, pos);
     return;
   }
-  let forward =
-      (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0),
-    side =
-      (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0);
-  // Joystick (on-screen or gamepad, whichever is pushed further), with a small dead zone at the centre.
-  let sx = stick.x,
-    sy = stick.y,
-    stickLean = stick.id !== null && stick.lean;
-  if (pad && Math.hypot(pad.x, pad.y) > Math.hypot(sx, sy)) {
-    sx = pad.x;
-    sy = pad.y;
-    stickLean = stickLean || pad.lean;
-  }
-  const dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88),
-    balance = keys.has("KeyE") || stickLean || !!pad?.lean;
-  // Push distance sets the speed and the angle mixes in turning: a full diagonal is full speed plus a hard
-  // turn (a drift at pace), straight sideways spins on the spot, and pulling back reverses.
-  const mag = Math.min(1, Math.hypot(sx, sy));
-  if (!forward && mag > 0.12) forward = dz(mag) * THREE.MathUtils.clamp((-sy / mag) * 1.6, -1, 1);
-  if (!side) side = -dz(sx);
-  stick.boost = Math.max(0, stick.boost - dt);
-  $("stick-knob").style.transform = `translate(${stick.x * STICK_R}px,${stick.y * STICK_R}px)`;
-  const input = {
-    throttle: balance ? 0 : forward,
-    steer: balance ? 0 : side,
-    boost: keys.has("ShiftLeft") || keys.has("ShiftRight") || stick.boost > 0 || !!(pad && pad.boost),
-    balance,
-    leanForward: balance ? forward : 0,
-    leanSide: balance ? side : 0,
-    surface: surfaceUnder(vehicle),
-  };
-  const prevLong = vehicle.vx * Math.sin(vehicle.yaw) + vehicle.vz * Math.cos(vehicle.yaw);
   accumulator += dt;
   while (accumulator >= 1 / 120) {
     prior.set(vehicle.x, vehicle.y, vehicle.z);
-    priorYaw = vehicle.yaw;
-    const wasGrounded = vehicle.grounded;
-    input.surface = surfaceUnder(vehicle);
+    prior.q = vehicle.q;
+    ground = input.surface = surfaceUnder(vehicle);
     traffic(1 / 120, vehicle);
-    const landing = stepVehicle(vehicle, input, 1 / 120, terrain, nearby(vehicle.x, vehicle.z), rails);
-    if (wasGrounded && !vehicle.grounded) jumps++;
-    for (const e of dynProps(1 / 120, vehicle)) if (e.vrel > 6) landingShake = Math.max(landingShake, 0.04);
-    if (landing) {
-      airTime = landing.duration;
-      spin = landing.spin;
-      flip = landing.flip;
-      if (landing.clean) bank();
-      landingShake = Math.min(landing.impact * 0.008, 0.1);
+    const landing = stepVehicle(vehicle, input, 1 / 120, terrain, nearby(vehicle.x, vehicle.z));
+    for (const e of dynProps(1 / 120, vehicle)) {
+      if (e.vrel > 5) shake = Math.max(shake, 0.05);
+      if (e.vrel > 0.6) sound.knock(e.vrel, e.kind, vehicle.x, vehicle.y + 0.3, vehicle.z);
     }
-    for (const field of ["stanceFinished", "railFinished"]) {
-      const result = vehicle[field];
-      if (result) {
-        if (result.clean && result.points > 0) {
-          awardStunt(result);
-          spins++;
-        } else if (!result.clean) popup("BAIL · COMBO LOST");
-        vehicle[field] = null;
-      }
+    if (landing && landing.impact > 2.4) {
+      shake = Math.max(shake, Math.min(landing.impact * 0.014, 0.16));
+      controls.rumble(landing.impact * 0.11, 130);
+      particles.land(vehicle, ground, landing.impact);
+      sound.land(landing.impact, ground.kind);
     }
-    if (crashRider.group.visible) crashRider.step(1 / 120, terrain, obstacles);
+    if (crashRider.group.visible) crashRider.step(1 / 120, terrain, nearby(vehicle.x, vehicle.z));
     accumulator -= 1 / 120;
   }
-  // Present a continuous pose between the two latest 120 Hz physics ticks.
-  const blend = accumulator * 120;
-  pos.set(vehicle.x, vehicle.y, vehicle.z).lerp(prior, 1 - blend);
-  const delta = vehicle.yaw - priorYaw;
-  heading = priorYaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * blend;
-  grounded = vehicle.grounded;
   speed = Math.hypot(vehicle.vx, vehicle.vz);
-  nitro = vehicle.nitro;
-  if (vehicle.hitId !== seenHit) {
-    seenHit = vehicle.hitId;
-    damageFlash = 0.65;
-    landingShake = 0.15 + Math.min(vehicle.lastDamage / 120, 0.35);
+  if (vehicle.strikeId !== seenStrike) {
+    seenStrike = vehicle.strikeId;
+    shake = Math.max(shake, Math.min(0.1, 0.012 + vehicle.strike * 0.011));
+    controls.rumble(0.12 + vehicle.strike * 0.05, 70);
   }
-  if (vehicle.crashId !== seenCrash) {
-    seenCrash = vehicle.crashId;
-    rider.visible = false;
-    crashRider.start(
-      pos,
-      heading,
-      new THREE.Vector3(vehicle.vx + Math.sin(heading) * 3, 3, vehicle.vz + Math.cos(heading) * 3)
-    );
-    if (vehicle.state === "dead") deathCount++;
-    keys.clear();
+  if (vehicle.bumpId !== seenBump) {
+    seenBump = vehicle.bumpId;
+    shake = Math.max(shake, Math.min(0.2, vehicle.bump * 0.018));
+    controls.rumble(vehicle.bump * 0.08, 110);
+    sound.knock(vehicle.bump, struck());
   }
-  if (vehicle.state === "riding") {
-    // Weight transfer: squat under drive, dive under braking, roll out of corners; nose follows the arc in the air.
-    const longNow = vehicle.vx * Math.sin(vehicle.yaw) + vehicle.vz * Math.cos(vehicle.yaw),
-      longAcc = dt > 0 ? (longNow - prevLong) / dt : 0,
-      latAcc = vehicle.grounded ? vehicle.sideForce : 0;
-    chassis.accel += (longAcc - chassis.accel) * (1 - Math.exp(-dt * 8));
-    chassis.lat += (latAcc - chassis.lat) * (1 - Math.exp(-dt * 8));
-    // Semi-implicit springs in fixed sub-steps: stable at any frame rate (a slow or throttled frame
-    // used to make them diverge and spin the chair model).
-    const spr = (st, target, k, c) => {
-      const n = Math.min(12, Math.ceil(dt / 0.012)),
-        h = dt / n;
-      for (let i = 0; i < n; i++) {
-        st.v += ((target - st.x) * k - st.v * c) * h;
-        st.x += st.v * h;
-      }
-      if (!Number.isFinite(st.x)) {
-        st.x = 0;
-        st.v = 0;
-      }
-      return st.x;
-    };
-    const visPitch = spr(chassis.pitch, THREE.MathUtils.clamp(-chassis.accel * 0.0055, -0.06, 0.07), 180, 16),
-      visRoll = spr(chassis.roll, THREE.MathUtils.clamp(chassis.lat * 0.0055, -0.06, 0.06), 160, 14);
-    chassis.air +=
-      ((vehicle.grounded
-        ? 0
-        : THREE.MathUtils.clamp(-Math.atan2(vehicle.vy, Math.max(speed, 2)) * 0.45, -0.38, 0.38)) -
-        chassis.air) *
-      (1 - Math.exp(-dt * (vehicle.grounded ? 10 : 2.5)));
-    rig.rotation.set(
-      vehicle.pitch + vehicle.tiltPitch + visPitch + chassis.air,
-      vehicle.spin,
-      vehicle.roll + vehicle.tiltRoll + visRoll
-    );
-    // Rider inertia: torso leans against the acceleration, the head stays level and looks into turns.
-    joints.spine.rotation.x = spr(
-      chassis.lean,
-      THREE.MathUtils.clamp(-chassis.accel * 0.014 + vehicle.springVelocity * 0.02, -0.035, 0.22),
-      70,
-      9
-    );
-    joints.spine.rotation.z = spr(chassis.side, THREE.MathUtils.clamp(chassis.lat * 0.016, -0.2, 0.2), 60, 8);
-    joints.neck.rotation.x = -joints.spine.rotation.x * 0.55;
-    joints.neck.rotation.z = -joints.spine.rotation.z * 0.7;
-    joints.head.rotation.y +=
-      (THREE.MathUtils.clamp(vehicle.yawRate * 0.22, -0.4, 0.4) - joints.head.rotation.y) * (1 - Math.exp(-dt * 5));
-
-    // Rotate around the wheel edge that still supports the chair, rather than its centre.
-    const E = CHAIR.edge,
-      pivot = new THREE.Vector3(
-        vehicle.tiltRoll > 0 ? -E.side : vehicle.tiltRoll < 0 ? E.side : 0,
-        0,
-        vehicle.tiltPitch > 0 ? E.front : vehicle.tiltPitch < 0 ? E.rear : 0
-      );
-    if (!grounded) pivot.set(0, E.air, 0);
-    const offset = pivot.clone().sub(pivot.clone().applyEuler(rig.rotation));
-    rig.position.copy(offset);
-    rig.position.y += vehicle.suspension;
-    // Spring travel compresses the chassis while the wheels keep their contact.
-    for (const w of wheels)
-      if (w.parent === rig) {
-        w.userData.rideY ??= w.position.y;
-        w.position.y = w.userData.rideY - vehicle.suspension;
-      }
-    for (const c of casters) {
-      c.pivot.userData.rideY ??= c.pivot.position.y;
-      c.pivot.position.y = c.pivot.userData.rideY - vehicle.suspension;
+  if (vehicle.stuck > 0.8) recover();
+  if (vehicle.state === "riding") remember(dt);
+  else {
+    if (vehicle.crashId !== seenCrash) {
+      seenCrash = vehicle.crashId;
+      rider.visible = false;
+      const [vx, vy, vz] = vehicle.thrown,
+        aside = fallView.begin(pos, heading) * 1.3;
+      crashRider.start(pos, heading, new THREE.Vector3(vx * 0.85 + aside * Math.cos(heading), Math.max(vy, 0) * 0.5 + 2.6, vz * 0.85 - aside * Math.sin(heading)));
     }
-  } else {
-    rig.rotation.set(vehicle.crashPitch, 0, vehicle.crashRoll);
-    const pivot = new THREE.Vector3(0, 0.55, 0).applyEuler(rig.rotation);
-    rig.position.set(-pivot.x, 0.58 - pivot.y, -pivot.z);
+    if (vehicle.crashTimer > (input.throttle ? 0.95 : 1.7)) recover();
   }
-  $("stunt-live").hidden = !(vehicle.rail || vehicle.stance);
-  document.body.classList.toggle("balancing", !!(vehicle.rail || vehicle.stance));
-  $("stunt-name").textContent = vehicle.rail ? "RAIL GRIND" : STANCE_NAMES[vehicle.stance] || "";
-  $("stunt-readout").textContent = vehicle.rail
-    ? vehicle.railDistance.toFixed(1) +
-      " m · " +
-      Math.floor(vehicle.railTime * 160 + vehicle.railDistance * 28) +
-      " PTS"
-    : vehicle.stanceTime.toFixed(1) + " s · " + Math.floor(vehicle.stancePoints) + " PTS";
-  $("health-fill").style.width = vehicle.health + "%";
-  $("health-value").textContent = Math.ceil(vehicle.health);
-  $("health-fill").style.background = vehicle.health < 30 ? "#f36b57" : "#dbfc55";
-  damageFlash = Math.max(0, damageFlash - dt);
-  $("damage-flash").style.opacity = damageFlash;
-  const crashed = vehicle.state !== "riding";
-  $("crash").hidden = !crashed;
-  if (crashed) {
-    $("crash-title").textContent = vehicle.state === "dead" ? "FATAL IMPACT" : "WIPED OUT";
-    $("crash-detail").textContent = vehicle.cause + " · " + Math.ceil(vehicle.health) + " health remaining";
-    $("respawn").disabled = vehicle.crashTimer < 1.5;
-    $("respawn").textContent = vehicle.crashTimer < 1.5 ? "…" : "RESPAWN ↗";
-  }
-  marks(vehicle, terrain, dt, input.surface.wet);
-  for (let j of jets) {
-    j.visible = vehicle.boost;
-    j.scale.set(0.85 + Math.random() * 0.3, 0.7 + Math.random() * 0.9, 0.85 + Math.random() * 0.3);
-  }
-  rotateWheels(wheels, casters, vehicle, dt);
-  if (grounded && vehicle.state === "riding") {
-    const texture = Math.sin(pos.x * 19 + pos.z * 28) + 0.6 * Math.sin(pos.x * 47 - pos.z * 31);
-    rig.position.y += texture * 0.005 * input.surface.rough * Math.min(speed / 10, 1);
-  }
-  boostGlow += ((vehicle.boost ? 1 : 0) - boostGlow) * (1 - Math.exp(-dt * (vehicle.boost ? 6 : 2.5)));
-  visuals.boost = boostGlow;
-  visuals.speedBlur =
-    vehicle.state === "riding" ? Math.min(1, Math.max(0, (speed - 8) / 18)) * 0.13 + boostGlow * 0.045 : 0;
-  if (grounded && speed > 8 && vehicle.slip > 2.2 && input.surface.wet < 0.28 && vehicle.state === "riding")
-    emitSmoke(dt);
-  if (grounded && speed > 4 && input.surface.wet > 0.28 && vehicle.state === "riding") emitSpray(dt);
-  $("speed").textContent = Math.round(Math.abs(speed) * 3.6);
-  $("nitro").style.width = nitro + "%";
-  // Contextual HUD: speed while moving, score when it changes, health after damage.
-  hud.speed = Math.abs(speed) > 1.5 || vehicle.boost ? 2 : Math.max(0, hud.speed - dt);
-  if (score !== hud.lastScore) {
-    hud.lastScore = score;
-    hud.score = 3;
-  } else hud.score = Math.max(0, hud.score - dt);
-  if (vehicle.health < hud.lastHealth - 0.5) hud.health = 4;
-  hud.lastHealth = vehicle.health;
-  hud.health = Math.max(0, hud.health - dt);
-  document.body.classList.toggle("show-speed", hud.speed > 0);
-  document.body.classList.toggle("show-score", hud.score > 0);
-  document.body.classList.toggle("show-health", hud.health > 0 || vehicle.health < 35);
+  particles.ride(vehicle, ground, dt);
+  marks(vehicle, terrain, dt, ground);
+  rush += ((vehicle.boost && vehicle.grounded ? 1 : 0) - rush) * (1 - Math.exp(-dt * (vehicle.boost ? 3.2 : 1.8)));
 }
 async function togglePhoto() {
   if (photoBusy) return;
@@ -926,15 +485,14 @@ async function togglePhoto() {
     visuals.exitPhoto();
     $("photo-panel").hidden = true;
     document.body.classList.remove("photograph");
-    clock.getDelta();
     return;
   }
-  if (paused) closeHelp();
+  if (paused) closeMenu();
   photoBusy = true;
-  keys.clear();
+  controls.clear();
   $("photo-panel").hidden = false;
   document.body.classList.add("photograph");
-  $("photo-status").textContent = "Preparing ray-traced scene…";
+  $("photo-status").textContent = "Opening the lens…";
   await new Promise((resolve) => setTimeout(resolve, 80));
   const ok = await visuals.enterPhoto((text) => {
     $("photo-status").textContent = text;
@@ -948,254 +506,102 @@ async function togglePhoto() {
     }, 6000);
   }
 }
-$("photo-button").onclick = togglePhoto;
 $("exit-photo").onclick = togglePhoto;
-$("respawn").onclick = () => {
-  reset();
-};
+// The system can take the graphics card away. Half the world lives only there, so once
+// it is given back, start afresh rather than leave a dead picture.
+renderer.domElement.addEventListener("webglcontextlost", () => photoMode && togglePhoto());
+renderer.domElement.addEventListener("webglcontextrestored", () => location.reload());
 $("save-photo").onclick = () => {
+  // The canvas is only readable straight after a frame has been drawn into it.
+  visuals.render(() => {}, 0);
   const a = document.createElement("a");
   a.download = "paris-roue-libre.png";
   a.href = renderer.domElement.toDataURL("image/png");
   a.click();
 };
-function cameraClearance(target, eye) {
-  const start = target.toArray(),
-    delta = eye.clone().sub(target).toArray();
-  let nearest = 1;
-  for (const o of obstacles) {
-    if ((o.h ?? 35) < Math.min(target.y, eye.y) - 0.15 || o.actor || o.loose) continue;
-    if (Math.abs(o.x - target.x) > o.w / 2 + 15 || Math.abs(o.z - target.z) > o.d / 2 + 15) continue;
-    if (o.ax !== undefined) {
-      nearest = Math.min(nearest, segmentClearance(o, start, delta));
-      continue;
-    }
-    const mins = [o.x - o.w / 2 - 0.2, o.minY ?? -35, o.z - o.d / 2 - 0.2],
-      maxs = [o.x + o.w / 2 + 0.2, o.h ?? 35, o.z + o.d / 2 + 0.2];
-    let low = 0,
-      high = 1;
-    for (let axis = 0; axis < 3; axis++) {
-      if (Math.abs(delta[axis]) < 1e-6) {
-        if (start[axis] < mins[axis] || start[axis] > maxs[axis]) {
-          low = 2;
-          break;
-        }
-      } else {
-        let a = (mins[axis] - start[axis]) / delta[axis],
-          b = (maxs[axis] - start[axis]) / delta[axis];
-        if (a > b) [a, b] = [b, a];
-        low = Math.max(low, a);
-        high = Math.min(high, b);
-        if (low > high) break;
-      }
-    }
-    if (low <= high && low > 0 && low < nearest) nearest = low;
-  }
-  return nearest < 1 ? Math.max(0.1, nearest - 0.04) : 1;
-}
-function arrive([x, z, yaw]) {
-  const { health, nitro: charge } = vehicle;
-  reset();
-  vehicle.health = health;
-  vehicle.nitro = charge;
-  const y = terrain(x, z);
-  pos.set(x, y, z);
-  prior.copy(pos);
-  Object.assign(vehicle, { x, y, z, yaw });
-  follow.yaw = priorYaw = heading = yaw;
-  follow.elevation = y;
-  start();
-}
-function launchTrial() {
-  if (paused) closeHelp();
-  if (vehicle.state !== "riding") return;
-  arrive([-21, 35, Math.PI / 2]);
-  trial.start();
-  document.body.classList.add("show-map");
-  popup("Tour du Trocadéro · départ");
-}
-function interact() {
-  if (!started || paused || vehicle.state !== "riding" || !vehicle.grounded || trial.current) return;
-  const a = activity(pos.x, pos.z);
-  if (a?.concerts) {
-    paused = true;
-    keys.clear();
-    stick.id = null;
-    stick.x = stick.y = stick.boost = 0;
-    showStick(false);
-    $("posters").showModal();
-  } else if (a?.to) {
-    arrive(a.to.exit);
-    popup("Métro · " + a.to.name);
-  } else if (a?.cafe) {
-    vehicle.health = vehicle.nitro = 100;
-    hud.health = 3;
-    popup("Café · santé et nitro à 100 %");
-  } else if (a?.tour) launchTrial();
-}
-$("posters").addEventListener("close", () => {
-  paused = false;
-  $("context").blur();
-  clock.getDelta();
-});
-$("context").onclick = interact;
-$("challenge").onclick = launchTrial;
-function updateDistrict(dt) {
-  const action = $("context"),
-    timer = $("trial");
-  const riding = vehicle.state === "riding";
-  const a = riding && vehicle.grounded && !trial.current && activity(pos.x, pos.z);
-  action.hidden = !a;
-  if (a && action.dataset.label !== a.text) {
-    action.dataset.label = a.text;
-    action.textContent = "X  ·  " + a.text;
-  }
-  if (!riding) trial.cancel();
-  const run = trial.step(dt, pos);
-  timer.hidden = !run?.gate;
-  if (run?.gate) {
-    timer.textContent =
-      run.gate + " / " + run.total + "   ·   " + run.distance + " m   ·   " + run.time.toFixed(1) + " s";
-  } else if (run?.points) {
-    let bestTime = Infinity;
-    try {
-      bestTime = Number(localStorage.getItem("roue-libre-trocadero")) || Infinity;
-      if (run.time < bestTime) localStorage.setItem("roue-libre-trocadero", run.time);
-    } catch {}
-    awardStunt({
-      name: (run.time < bestTime ? "Record · " : "Arrivée · ") + run.time.toFixed(2) + " s",
-      points: run.points,
-    });
-  }
-}
-const chart = document.createElement("canvas");
-chart.width = chart.height = 640;
-{
-  const ctx = chart.getContext("2d");
-  ctx.scale(4, 4);
-  ctx.translate(80, 69);
-  ctx.scale(0.28, 0.28);
-  function paint(rings, color) {
-    ctx.beginPath();
-    for (const path of rings) {
-      ctx.moveTo(...path[0]);
-      for (const [x, z] of path) ctx.lineTo(x, z);
-      ctx.closePath();
-    }
-    ctx.fillStyle = color;
-    ctx.fill("evenodd");
-  }
-  for (const region of cartography.roads) paint(region, "#b3d8df66");
-  for (const [h, ring, f, palace] of cartography.buildings) paint([ring], palace ? "#fce5b5ae" : "#ced9dc4a");
-  paint([cartography.basin], "#63e0e6");
-}
-function drawMap() {
-  mc.clearRect(0, 0, 160, 160);
-  mc.drawImage(chart, 0, 0, 160, 160);
-  const px = (x) => 80 + x * 0.28,
-    pz = (z) => 69 + z * 0.28;
-  mc.font = "bold 8px sans-serif";
-  mc.textAlign = "center";
-  mc.fillStyle = "#ffdb76";
-  for (const { x, z } of stations) mc.fillText("M", px(x), pz(z) + 2.5);
-  mc.fillStyle = "#fff";
-  mc.fillText("G", px(-41), pz(35) + 2.5);
-  mc.fillText("C", px(41), pz(35) + 2.5);
-  if (trial.current) {
-    const [x, z] = trial.current;
-    mc.strokeStyle = "#dcff4b";
-    mc.lineWidth = 1.6;
-    mc.beginPath();
-    mc.moveTo(px(pos.x), pz(pos.z));
-    mc.lineTo(px(x), pz(z));
-    mc.stroke();
-    mc.beginPath();
-    mc.arc(px(x), pz(z), 4, 0, Math.PI * 2);
-    mc.stroke();
-  }
-  mc.save();
-  mc.translate(px(pos.x), pz(pos.z));
-  mc.rotate(-heading);
-  mc.fillStyle = "#e6ff70";
-  mc.beginPath();
-  mc.moveTo(0, 7);
-  mc.lineTo(-4, -4);
-  mc.lineTo(4, -4);
-  mc.closePath();
-  mc.fill();
-  mc.restore();
-}
-function animate() {
+// Time is counted from one screen refresh to the next, not from when the script happens to
+// run, or the ride trembles. A 120 Hz screen that gets some pictures in time and some a beat
+// late stutters too: there, every second refresh is drawn, always.
+let drawnAt = 0,
+  tickAt = 0,
+  quick = 0;
+function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.1);
+  quick += ((now - tickAt < 10.5 ? 1 : 0) - quick) * 0.03;
+  tickAt = now;
+  if (quick > 0.3 && now - drawnAt < 12.5) return;
+  const dt = (now - drawnAt) / 1000;
+  drawnAt = now;
+  frame(Math.min(Math.max(dt, 0), 0.1));
+}
+// A flip with plenty of air below opens up for a moment, upside down.
+let flow = 1;
+function savour(dt) {
+  const slow = vehicle.trick?.room > 1.15 && Math.abs(vehicle.trick.left - 3.9) < 1.1;
+  flow += ((slow ? 0.42 : 1) - flow) * (1 - Math.exp(-dt * (slow ? 10 : 6)));
+  return dt * flow;
+}
+function frame(dt) {
   if (photoMode || photoBusy) {
     visuals.render((text) => {
       $("photo-status").textContent = text;
     });
     return;
   }
+  const now = performance.now() * 0.001;
+  dt = savour(dt);
   cloudUniform.value = weather.state.clock;
-  update(dt);
+  ride(dt);
+  pose.place(vehicle, prior, started ? accumulator * 120 : 1, pos);
+  const turn = vehicle.yaw - heading;
+  heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 40));
   if (!paused) {
+    if (started) eggs.update(dt, { vehicle, speed, now, night: pavement.nightLight.value, weather: weather.state, satchel: avatar.satchel, camera, sound, shelter });
     life(dt, pos, started ? speed : 0);
     playUpdate(dt, pos);
+    city.update(weather.state.clock);
+    leaves(dt, vehicle, weather.state.wind, now);
+    updateGardens(dt, now, vehicle, weather.state.wind, camera.position);
+    particles.update(dt, weather.state);
+    dynProps.draw(dt, started ? accumulator * 120 : 1, camera, vehicle, particles, weather.state.wind);
+    pose.update(vehicle, dt, now, speed, controls, ground, nearby(vehicle.x, vehicle.z));
   }
-  if (!paused) city.update(weather.state.clock);
-  updateTrees(weather.state.clock);
-
-  {
-    const now = performance.now() * 0.001;
-    daylight.weather = weather.update(dt);
-    daylight.update(now);
-
-    sunDir.copy(daylight.lightDir);
-    if (sunDir.y < 0.12) {
-      sunDir.y = 0.12;
-      sunDir.normalize();
-    }
-    sunUniform.value.copy(sunDir);
+  updateTrees(weather.state.clock, weather.state.wind);
+  updateLamps(pos);
+  updateAds(pos, now);
+  daylight.weather = weather.update(dt);
+  settle(weather.lying, dt, pos);
+  daylight.update(now);
+  sunDir.copy(daylight.lightDir);
+  if (sunDir.y < 0.1) {
+    sunDir.y = 0.1;
+    sunDir.normalize();
   }
+  sunUniform.value.copy(sunDir);
+  particles.sunColor.copy(sun.color).multiplyScalar(sun.intensity * 0.32);
+  particles.skyColor.copy(scene.fog.color);
+  waterLight.sun.copy(particles.sunColor);
+  waterLight.sky.copy(particles.skyColor);
 
-  player.position.copy(pos);
-  player.rotation.y = heading;
   footShadows(pos);
   shadow(vehicle, terrain(pos.x, pos.z));
   beam(vehicle);
-  const now = performance.now() * 0.001;
   if (!paused && rider.visible) {
-    const breath = Math.sin(now * 1.95 + 0.3 * Math.sin(now * 0.55));
-    const look = Math.sin(now * 0.83) * Math.pow(0.5 + 0.5 * Math.sin(now * 1.23), 3);
-    const rest = 1 - THREE.MathUtils.smoothstep(speed, 1, 7);
-    joints.spine.rotation.x = Math.max(-0.044, chassis.lean.x) + breath * 0.009 + 0.012;
-    joints.spine.rotation.y = look * 0.047 * rest - vehicle.yawRate * 0.023;
-    joints.neck.rotation.x = -joints.spine.rotation.x * 0.51 + Math.sin(now * 2.07) * 0.013;
-    joints.neck.rotation.y = rest * look * 0.19;
-    joints.head.rotation.x = 0.023 * Math.sin(now * 1.33) + 0.012 * breath + chassis.air * 0.18;
-    avatar.drape(
-      dt,
-      now,
-      speed + weather.state.wind,
-      chassis.lat * 0.18,
-      chassis.accel * 0.16 + vehicle.springVelocity * 2
-    );
-    avatar.applyJoints();
+    const [side, front] = pose.loads(vehicle);
+    avatar.drape(dt, now, speed + weather.state.wind, pose.act.breath, side, front);
+    avatar.animate(pose.act, dt, speed);
   }
-  if (!started) jets.forEach((j) => (j.visible = false));
-  landingShake *= Math.exp(-dt * 10);
-  follow.update(dt, pos, heading, vehicle, started, cameraMode, boostGlow, landingShake, now);
+  shake *= Math.exp(-dt * 9);
+  follow.look = controls.look;
+  const watched = fallView.update(vehicle, pos, heading, crashRider.p[2].pos, terrain);
+  follow.update(dt, watched, heading + fallView.turn, vehicle, started, cameraMode, rush, shake, now);
   visuals.lens.copy(follow.lens);
-  matte.update(camera);
+  visuals.boost = rush;
+  visuals.speedBlur = vehicle.state === "riding" ? THREE.MathUtils.smoothstep(speed, 8, 24) * 0.16 + rush * 0.05 : 0;
   daylight.follow(camera, now);
   weather.draw(dt, now, camera, shelter);
-  updateStreaks(dt);
-  updateSmoke(dt);
-  updateSpray(dt);
-  if (!paused) {
-    trickTimeout -= dt;
-    if (trickTimeout < 0) $("trick").textContent = "";
-  }
-  if (started && !paused) updateDistrict(dt);
-  if (document.body.classList.contains("show-map")) drawMap();
+  if (started && !paused) offer();
+  sound.update(dt, { vehicle, ground, speed, throttle: controls.throttle, rolling: vehicle.state === "riding" && !paused, camera, weather: weather.state, night: pavement.nightLight.value, paused: paused || !started });
   placeSun(pos);
   visuals.adapt(dt);
   visuals.render(() => {}, dt);
@@ -1204,56 +610,57 @@ addEventListener("resize", () => {
   if (!innerWidth || !innerHeight) return;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
   visuals.resize();
 });
+const spots = {
+  parvis: [0, 4, 0],
+  chaillot: [1.5, 31, Math.PI / 2],
+  place: [0, 72, 0],
+  jardins: [0, -71, Math.PI],
+  marches: [46, -16, Math.PI],
+  kleber: [-91, 147, 1.9],
+  concerts: [22.1, 65.9, 1.56],
+  metro: [-69.3, 68.3, -Math.PI / 2],
+  cafe: [30, 35, Math.PI / 2],
+  gallery: [-30, 35, -Math.PI / 2],
+  foch: [13, 106, -0.85],
+  eylau: [1, 207, 0],
+};
+for (const button of document.querySelectorAll("[data-spot]"))
+  button.onclick = () => {
+    closeMenu();
+    visit(spots[button.dataset.spot]);
+  };
+put(spawn.x, spawn.z, spawn.yaw);
+const spot = new URLSearchParams(location.search).get("spot");
+if (Object.hasOwn(spots, spot)) visit(spots[spot]);
 window.__game = {
+  obstacles,
   get vehicle() {
     return vehicle;
   },
   get state() {
-    return {
-      started,
-      paused,
-      speed,
-      nitro,
-      score,
-      jumps,
-      spins,
-      collected,
-      grounded,
-      position: pos.toArray(),
-      vehicle: { ...vehicle },
-    };
+    return { started, paused, speed, position: pos.toArray(), vehicle };
   },
+  controls,
+  visit,
   scene,
   renderer,
   visuals,
+  camera,
+  follow,
+  daylight,
+  weather,
+  sound,
+  eggs,
+  // Advance the game by hand, for tests in a hidden tab.
+  frame,
+  jump,
 };
-const spots = {
-  concerts: [22.1, 65.9, 1.56],
-  cafe: [30, 35, Math.PI / 2],
-  gallery: [-30, 35, -Math.PI / 2],
-  metro: [-71.1, 68.3, -Math.PI / 2],
-  place: [0, 72, 0],
-  foch: [13, 106, -0.85],
-  jardins: [0, -71, Math.PI],
-  marches: [46, -16, Math.PI],
-  parvis: [0, 4, 0],
-  kleber: [-91, 147, 1.9],
-  chaillot: [1.5, 31, Math.PI / 2],
-  eylau: [1, 207, 0],
-};
-for (const button of document.querySelectorAll("[data-spot]")) {
-  button.onclick = () => {
-    closeHelp();
-    trial.cancel();
-    arrive(spots[button.dataset.spot]);
-    popup(button.textContent);
-  };
-}
-const spot = new URLSearchParams(location.search).get("spot");
-if (Object.hasOwn(spots, spot)) arrive(spots[spot]);
-if (spot === "chrono") launchTrial();
-$("loading").hidden = true;
-animate();
+labels();
+loading.textContent = "Letting the light in…";
+daylight.follow(camera, performance.now() * 0.001);
+await visuals.warm();
+$("loading").classList.add("done");
+setTimeout(() => ($("loading").hidden = true), 900);
+animate(performance.now());

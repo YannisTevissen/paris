@@ -9,19 +9,22 @@ const cacheKey = "paris-weather-1";
 const interval = 900000;
 const clamp = THREE.MathUtils.clamp;
 const options = {
-  live: "Paris en direct",
-  dynamic: "Dynamique",
-  clear: "Ciel clair",
-  clouds: "Couvert",
-  rain: "Pluie",
-  fog: "Brume",
-  snow: "Neige",
+  after: "After the rain",
+  live: "Live from Paris",
+  dynamic: "Changing",
+  clear: "Clear",
+  clouds: "Overcast",
+  rain: "Rain",
+  fog: "Mist",
+  snow: "Snow",
 };
 const presets = {
-  clear: { cloud: 0.08, fog: 0, rain: 0, snow: 0, wind: 2, angle: 0 },
+  // The shower has just passed: broken cumulus, low sun, puddles.
+  after: { cloud: 0.42, fog: 0, rain: 0, snow: 0, wind: 3, angle: 0.4, wet: 0.36 },
+  clear: { cloud: 0.16, fog: 0, rain: 0, snow: 0, wind: 2, angle: 0 },
   clouds: { cloud: 0.92, fog: 0.04, rain: 0, snow: 0, wind: 4, angle: 0.8 },
   rain: { cloud: 1, fog: 0.14, rain: 0.88, snow: 0, wind: 5, angle: 1 },
-  fog: { cloud: 0.74, fog: 1, rain: 0, snow: 0, wind: 0.7, angle: 0 },
+  fog: { cloud: 0.46, fog: 1, rain: 0, snow: 0, wind: 0.7, angle: 0 },
   snow: { cloud: 0.94, fog: 0.32, rain: 0, snow: 0.88, wind: 2, angle: -0.6 },
 };
 export function parisConditions(data) {
@@ -61,6 +64,11 @@ function particles(scene, snow) {
   const field = snow
     ? new THREE.Points(geo, new THREE.PointsMaterial({ ...common, size: 0.043 }))
     : new THREE.LineSegments(geo, new THREE.LineBasicMaterial(common));
+  // Flakes are round and soft, not the squares that points come as.
+  if (snow)
+    field.material.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace("#include <map_particle_fragment>", "diffuseColor.a *= 1. - smoothstep(.12, .5, length(gl_PointCoord - .5));");
+    };
   field.frustumCulled = false;
   field.visible = false;
   field.renderOrder = 5;
@@ -116,32 +124,35 @@ export class Weather {
     }
     this.choose(new URLSearchParams(location.search).get("weather"));
     Object.assign(this.state, this.target);
-    this.ground = this.target.rain;
+    this.ground = this.target.rain + (this.target.wet ?? 0);
+    this.lying = this.target.snow ? 1 : 0;
   }
   choose(value) {
-    this.mode = Object.hasOwn(options, value) ? value : "live";
+    this.mode = Object.hasOwn(options, value) ? value : "after";
     this.age = 0;
     this.phase = -1;
     this.target = presets[this.mode] || (this.mode === "live" && this.report) || presets.clear;
     this.label();
-    if (this.mode === "live") this.refresh();
+    // The first frame asks for the report. Asking here would let the request
+    // time out while the city is being built.
+    this.next = Math.min(this.next ?? 0, Date.now());
   }
   label() {
     const live = this.mode === "live";
     const text = live
       ? this.offline
-        ? "Paris · hors ligne"
+        ? "Live, offline"
         : this.report
-          ? "Paris · " + options[this.report.kind] + " " + this.report.temp + "°"
-          : "Paris · …"
+          ? "Live, " + options[this.report.kind].toLowerCase() + " " + this.report.temp + "°"
+          : "Live from Paris"
       : options[this.mode];
     for (const el of this.controls) {
       el.value = this.mode;
-      el.parentNode.querySelector("span").textContent = text;
+      el.parentNode.querySelector("b").textContent = text;
       el.title = live
         ? this.offline
-          ? "Météo indisponible · dernière mesure ou ciel dégagé"
-          : "Paris en direct · " + text
+          ? "No weather report. Using the last one, or clear skies."
+          : text
         : text;
     }
   }
@@ -197,9 +208,15 @@ export class Weather {
     const k = -Math.expm1(-dt * (this.mode === "dynamic" ? 0.105 : 1.55));
     for (const key of Object.keys(presets.clear)) w[key] += (this.target[key] - w[key]) * k;
     w.clock += dt * (0.3 + w.wind * 0.24);
-    const water = w.rain + 0.35 * w.snow;
+    const water = w.rain + 0.35 * w.snow + (this.target.wet ?? 0);
     this.ground += (water - this.ground) * -Math.expm1(-dt * (water > this.ground ? 1.1 : 0.15));
-    pavement.weatherFilm.value.set(Math.min(1, this.ground * 3), this.ground * 0.48, w.snow);
+    // Snow takes a good minute to lie. Rain washes it off, mild air needs longer.
+    this.lying = clamp((this.lying ?? 0) + dt * (w.snow > 0.12 ? 0.0055 + 0.011 * w.snow : -0.022 - 0.05 * w.rain), 0, 1);
+    // Hollows fill with the first rain and are the last to dry; the open stone
+    // between them is only wet while it pours.
+    pavement.weatherFilm.value.set(1 - (1 - Math.min(1, this.ground)) ** 3.1, Math.max(0, this.ground - 0.3) * 0.68, 0.88 * this.lying);
+    pavement.rainfall.value = w.rain;
+    pavement.breeze.value = Math.min(1, w.wind / 9);
     return w;
   }
   draw(dt, now, cam, shelter) {
